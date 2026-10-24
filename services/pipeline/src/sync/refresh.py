@@ -103,9 +103,17 @@ def main() -> int:
     critical_ok &= _step("launches", run_launches)
 
     # Live-tracker orbits: active set first, then the big constellations.
-    critical_ok &= _step("tle-active", satellites_seed.seed_group, "active")
+    # If the active set fails, CelesTrak is blocking us (403) or unreachable, and
+    # every constellation would fail the same way — a connect timeout retried per
+    # group once stretched a run to 36 minutes. Skip them; the next run catches up.
+    active_ok = _step("tle-active", satellites_seed.seed_group, "active")
+    critical_ok &= active_ok
     for group in ("starlink", "gps-ops", "galileo", "oneweb", "glo-ops", "iridium-NEXT", "globalstar", "orbcomm", "beidou", "kuiper"):
-        _step(f"tle-{group}", satellites_seed.seed_group, group)
+        if active_ok:
+            _step(f"tle-{group}", satellites_seed.seed_group, group)
+        else:
+            log.warning("SKIP %-18s CelesTrak unavailable", f"tle-{group}")
+            log_sync(f"tle-{group}", "skipped", details={"reason": "tle-active failed"})
 
     # Retention: the API only reads the newest TLE per satellite, so drop the
     # rest. Without this every sync appends ~16k rows forever (it once reached

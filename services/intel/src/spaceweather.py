@@ -16,7 +16,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname
 log = logging.getLogger("spaceweather")
 
 KP_URL = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json"
-WIND_URL = "https://services.swpc.noaa.gov/products/solar-wind/plasma-2-hour.json"
+# SWPC retired the products/solar-wind/plasma-*.json feeds (404 since Oct 2026);
+# the summary product carries the latest proton speed as [{"proton_speed": ...}].
+WIND_URL = "https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json"
 
 
 def _kp_state(kp: float) -> tuple[str, str]:
@@ -52,7 +54,9 @@ def fetch() -> dict:
         except Exception as exc:
             log.warning("Kp fetch failed: %s", exc)
         try:
-            out["wind"] = _last(c.get(WIND_URL).json(), "speed", 2)
+            r = c.get(WIND_URL)
+            r.raise_for_status()
+            out["wind"] = _last(r.json(), "proton_speed", 0)
         except Exception as exc:
             log.warning("wind fetch failed: %s", exc)
     return out
