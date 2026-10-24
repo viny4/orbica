@@ -101,3 +101,49 @@ def test_tally_reports_unchanged_separately():
     added, updated, details = _tally(rows, [("1", "inserted"), ("2", "updated"), (None, "unchanged")])
     assert (added, updated, details["unchanged"]) == (1, 1, 1)
     assert details["added_items"] == ["a"] and details["updated_items"] == ["b"]
+
+
+def _run_refresh(monkeypatch, failures: dict[str, Exception]):
+    """Run refresh.main with every step stubbed; return the TLE groups fetched
+    and the (job, status) pairs logged."""
+    from src.db import pool
+    from src.seed import (
+        articles, enrich_derived, enrich_rocket_specs, enrich_spacetrack,
+        enrich_wikidata_images, historical_seed, satellites_seed,
+    )
+    from src.sync import refresh
+
+    fetched, logged = [], []
+
+    def seed_group(group):
+        fetched.append(group)
+        if group in failures:
+            raise failures[group]
+        return 0
+
+    monkeypatch.setattr(refresh, "log_sync", lambda job, status, *a, **k: logged.append((job, status)))
+    monkeypatch.setattr(satellites_seed, "seed_group", seed_group)
+    monkeypatch.setattr(historical_seed, "main", lambda **k: {})
+    for mod, fn in [
+        (satellites_seed, "prune_tle_snapshots"), (satellites_seed, "link_satellites_to_launches"),
+        (satellites_seed, "derive_constellation_specs"), (enrich_derived, "enrich"),
+        (historical_seed, "derive_pad_operators"), (enrich_rocket_specs, "enrich"),
+        (enrich_spacetrack, "enrich"), (enrich_wikidata_images, "enrich"),
+        (articles, "ingest"), (pool, "refresh_year_summary"),
+    ]:
+        monkeypatch.setattr(mod, fn, lambda *a, **k: 0)
+    refresh.main()
+    return fetched, logged
+
+
+def test_unreachable_celestrak_skips_remaining_groups(monkeypatch):
+    fetched, logged = _run_refresh(monkeypatch, {"active": httpx.ConnectTimeout("t")})
+    assert fetched == ["active"]
+    assert ("tle-kuiper", "skipped") in logged
+
+
+def test_celestrak_403_still_tries_other_groups(monkeypatch):
+    # 403 is per-file: on 2026-10-23 only active/starlink were refused.
+    fetched, logged = _run_refresh(monkeypatch, {"active": _status_error(403), "starlink": _status_error(403)})
+    assert "kuiper" in fetched
+    assert not any(status == "skipped" for _, status in logged)

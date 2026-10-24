@@ -81,6 +81,8 @@ def _step(name: str, fn, *args) -> bool:
 
 
 def main() -> int:
+    import httpx
+
     from src.db.pool import refresh_year_summary
     from src.seed import (
         articles, enrich_derived, enrich_rocket_specs, enrich_spacetrack,
@@ -103,17 +105,27 @@ def main() -> int:
     critical_ok &= _step("launches", run_launches)
 
     # Live-tracker orbits: active set first, then the big constellations.
-    # If the active set fails, CelesTrak is blocking us (403) or unreachable, and
-    # every constellation would fail the same way — a connect timeout retried per
-    # group once stretched a run to 36 minutes. Skip them; the next run catches up.
-    active_ok = _step("tle-active", satellites_seed.seed_group, "active")
-    critical_ok &= active_ok
+    # Once CelesTrak is unreachable (connect error/timeout after retries), every
+    # later group fails the same way — retrying each once stretched a run to 36
+    # minutes. Skip the rest; the next run catches up. A 403 doesn't count: it's
+    # per-file (often only active/starlink), and the small groups still download.
+    celestrak_down = False
+
+    def seed_tle(group: str):
+        nonlocal celestrak_down
+        try:
+            return satellites_seed.seed_group(group)
+        except httpx.TransportError:
+            celestrak_down = True
+            raise
+
+    critical_ok &= _step("tle-active", seed_tle, "active")
     for group in ("starlink", "gps-ops", "galileo", "oneweb", "glo-ops", "iridium-NEXT", "globalstar", "orbcomm", "beidou", "kuiper"):
-        if active_ok:
-            _step(f"tle-{group}", satellites_seed.seed_group, group)
-        else:
-            log.warning("SKIP %-18s CelesTrak unavailable", f"tle-{group}")
-            log_sync(f"tle-{group}", "skipped", details={"reason": "tle-active failed"})
+        if celestrak_down:
+            log.warning("SKIP %-18s CelesTrak unreachable", f"tle-{group}")
+            log_sync(f"tle-{group}", "skipped", details={"reason": "CelesTrak unreachable"})
+            continue
+        _step(f"tle-{group}", seed_tle, group)
 
     # Retention: the API only reads the newest TLE per satellite, so drop the
     # rest. Without this every sync appends ~16k rows forever (it once reached
