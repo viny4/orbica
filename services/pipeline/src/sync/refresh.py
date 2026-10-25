@@ -85,7 +85,7 @@ def main() -> int:
 
     from src.db.pool import refresh_year_summary
     from src.seed import (
-        articles, enrich_derived, enrich_rocket_specs, enrich_spacetrack,
+        articles, enrich_derived, enrich_rocket_specs, enrich_satellites, enrich_spacetrack,
         enrich_wikidata_images, historical_seed, link_launches, satellites_seed,
     )
 
@@ -135,6 +135,10 @@ def main() -> int:
     # Space-Track SATCAT: decay dates, RCS size class, and the COSPAR designator +
     # launch date of new objects (best-effort; needs creds). Runs before linking.
     _step("space-track", enrich_spacetrack.enrich)
+    # CelesTrak SATCAT: owner, object type, orbit regime + purpose for new objects
+    # (fill-only), and fresh operational status. Before derived-fields, which
+    # turns owner_code into an operator name.
+    _step("satcat-fill", enrich_satellites.fill_active)
     # Tie satellites back to their launch by COSPAR group (one launch per group).
     _step("link-launches", link_launches.link)
     # Fill constellation specs + pad operators, refresh news, rebuild summary.

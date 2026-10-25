@@ -18,6 +18,11 @@ from src.db.pool import cursor, upsert
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("seed.sat")
 
+# A satellite whose newest TLE is older than this has left every feed (or has
+# elements too old for SGP4 to place it anywhere near reality): drop its orbit.
+# If a feed still lists it, the next sync stores it again with a fresh timestamp.
+RETIRE_AFTER_DAYS = 30
+
 # CelesTrak groups → our constellation labels (others left null).
 CONSTELLATION = {
     "starlink": "Starlink",
@@ -221,6 +226,23 @@ def prune_tle_snapshots(days: int = 1) -> int:
             (days,),
         )
         deleted = cur.rowcount
+        # Retire orbits that no longer describe anything: re-entered objects, and
+        # ones absent from every feed for a month (a feed outage lasts hours, not
+        # weeks). Otherwise the tracker plots them from months-old elements and
+        # the reentry watch lists objects that already burned up.
+        cur.execute(
+            """
+            DELETE FROM tle_snapshots t
+            USING satellites s
+            WHERE s.id = t.satellite_id
+              AND (s.status = 'decayed'
+                   OR NOT EXISTS (SELECT 1 FROM tle_snapshots t2
+                                  WHERE t2.satellite_id = t.satellite_id
+                                    AND t2.captured_at > NOW() - (%s || ' days')::interval))
+            """,
+            (RETIRE_AFTER_DAYS,),
+        )
+        deleted += cur.rowcount
     if deleted:
         log.info("pruned %d stale TLE snapshots (retention: %d day(s))", deleted, days)
     return deleted

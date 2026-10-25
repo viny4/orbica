@@ -108,7 +108,7 @@ def _run_refresh(monkeypatch, failures: dict[str, Exception]):
     and the (job, status) pairs logged."""
     from src.db import pool
     from src.seed import (
-        articles, enrich_derived, enrich_rocket_specs, enrich_spacetrack,
+        articles, enrich_derived, enrich_rocket_specs, enrich_satellites, enrich_spacetrack,
         enrich_wikidata_images, historical_seed, link_launches, satellites_seed,
     )
     from src.sync import refresh
@@ -125,7 +125,7 @@ def _run_refresh(monkeypatch, failures: dict[str, Exception]):
     monkeypatch.setattr(satellites_seed, "seed_group", seed_group)
     monkeypatch.setattr(historical_seed, "main", lambda **k: {})
     for mod, fn in [
-        (satellites_seed, "prune_tle_snapshots"), (link_launches, "link"),
+        (satellites_seed, "prune_tle_snapshots"), (link_launches, "link"), (enrich_satellites, "fill_active"),
         (satellites_seed, "derive_constellation_specs"), (enrich_derived, "enrich"),
         (historical_seed, "derive_pad_operators"), (enrich_rocket_specs, "enrich"),
         (enrich_spacetrack, "enrich"), (enrich_wikidata_images, "enrich"),

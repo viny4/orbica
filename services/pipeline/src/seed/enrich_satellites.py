@@ -200,6 +200,53 @@ def load(rows: list[tuple]) -> tuple[int, int]:
     return updated, inserted
 
 
+def fill_active() -> int:
+    """Recurring, fill-only pass for the sync: one SATCAT request (the active
+    group) gives newly launched objects their owner, type, orbit and purpose.
+
+    Unlike load() it never overwrites a populated column — only ops_status, a
+    live attribute, is refreshed — and it inserts nothing (the TLE feed does).
+    """
+    with SatcatClient() as c:
+        rows = [row for row in map(_to_row, c.records("active")) if row]
+
+    with cursor() as cur:
+        cur.execute("""
+            CREATE TEMP TABLE stage(
+                norad int, cospar text, otype text, owner text, ld date, ly int, site text,
+                peri numeric, apo numeric, incl numeric, period numeric, ops text,
+                decay date, rcs numeric, orbit text, purpose text, name text
+            ) ON COMMIT DROP
+        """)
+        with cur.copy(
+            "COPY stage (norad,cospar,otype,owner,ld,ly,site,peri,apo,incl,period,ops,decay,rcs,orbit,purpose,name) FROM STDIN"
+        ) as cp:
+            for row in rows:
+                cp.write_row(row)
+
+        cur.execute("""
+            UPDATE satellites s SET
+                object_type = COALESCE(s.object_type, st.otype),
+                owner_code = COALESCE(s.owner_code, st.owner),
+                launch_site_code = COALESCE(s.launch_site_code, st.site),
+                altitude_periapsis_km = COALESCE(s.altitude_periapsis_km, st.peri),
+                altitude_apoapsis_km = COALESCE(s.altitude_apoapsis_km, st.apo),
+                inclination_deg = COALESCE(s.inclination_deg, st.incl),
+                period_minutes = COALESCE(s.period_minutes, st.period),
+                rcs_m2 = COALESCE(s.rcs_m2, st.rcs),
+                orbit_type = COALESCE(s.orbit_type, st.orbit),
+                purpose = COALESCE(s.purpose, st.purpose),
+                ops_status = COALESCE(st.ops, s.ops_status)
+            FROM stage st
+            WHERE s.norad_id = st.norad
+              AND (s.object_type IS NULL OR s.owner_code IS NULL OR s.orbit_type IS NULL
+                   OR s.purpose IS NULL OR s.ops_status IS DISTINCT FROM COALESCE(st.ops, s.ops_status))
+        """)
+        updated = cur.rowcount
+    log.info("SATCAT fill: %d of %d active records applied", updated, len(rows))
+    return updated
+
+
 def link_to_launches() -> int:
     with cursor() as cur:
         cur.execute("""
