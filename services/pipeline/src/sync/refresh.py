@@ -86,7 +86,7 @@ def main() -> int:
     from src.db.pool import refresh_year_summary
     from src.seed import (
         articles, enrich_derived, enrich_rocket_specs, enrich_spacetrack,
-        enrich_wikidata_images, historical_seed, satellites_seed,
+        enrich_wikidata_images, historical_seed, link_launches, satellites_seed,
     )
 
     since = (datetime.now(timezone.utc) - timedelta(days=RECENT_DAYS)).strftime("%Y-%m-%d")
@@ -132,17 +132,18 @@ def main() -> int:
     # 1.5M rows / 377 MB and filled the Neon free tier).
     _step("prune-tle", satellites_seed.prune_tle_snapshots)
 
-    # Tie new satellites back to their launch, fill constellation specs + pad
-    # operators, refresh news, rebuild summary.
-    _step("link-satellites", satellites_seed.link_satellites_to_launches)
+    # Space-Track SATCAT: decay dates, RCS size class, and the COSPAR designator +
+    # launch date of new objects (best-effort; needs creds). Runs before linking.
+    _step("space-track", enrich_spacetrack.enrich)
+    # Tie satellites back to their launch by COSPAR group (one launch per group).
+    _step("link-launches", link_launches.link)
+    # Fill constellation specs + pad operators, refresh news, rebuild summary.
     _step("constellation-specs", satellites_seed.derive_constellation_specs)
     # Derive operator/description/constellation/etc. from data we already hold.
     _step("derived-fields", enrich_derived.enrich)
     _step("pad-operators", historical_seed.derive_pad_operators)
     # Derive rocket specs (propellants, Isp, thrust, last flight) from engines + launches.
     _step("rocket-specs", enrich_rocket_specs.enrich)
-    # Space-Track SATCAT: decay dates + RCS size class (best-effort; needs creds).
-    _step("space-track", enrich_spacetrack.enrich)
     # Wikidata photos for satellites we have no image for yet (one SPARQL call).
     _step("wikidata-images", enrich_wikidata_images.enrich)
     critical_ok &= _step("news", articles.ingest)

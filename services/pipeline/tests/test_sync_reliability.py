@@ -109,7 +109,7 @@ def _run_refresh(monkeypatch, failures: dict[str, Exception]):
     from src.db import pool
     from src.seed import (
         articles, enrich_derived, enrich_rocket_specs, enrich_spacetrack,
-        enrich_wikidata_images, historical_seed, satellites_seed,
+        enrich_wikidata_images, historical_seed, link_launches, satellites_seed,
     )
     from src.sync import refresh
 
@@ -125,7 +125,7 @@ def _run_refresh(monkeypatch, failures: dict[str, Exception]):
     monkeypatch.setattr(satellites_seed, "seed_group", seed_group)
     monkeypatch.setattr(historical_seed, "main", lambda **k: {})
     for mod, fn in [
-        (satellites_seed, "prune_tle_snapshots"), (satellites_seed, "link_satellites_to_launches"),
+        (satellites_seed, "prune_tle_snapshots"), (link_launches, "link"),
         (satellites_seed, "derive_constellation_specs"), (enrich_derived, "enrich"),
         (historical_seed, "derive_pad_operators"), (enrich_rocket_specs, "enrich"),
         (enrich_spacetrack, "enrich"), (enrich_wikidata_images, "enrich"),
@@ -147,3 +147,23 @@ def test_celestrak_403_still_tries_other_groups(monkeypatch):
     fetched, logged = _run_refresh(monkeypatch, {"active": _status_error(403), "starlink": _status_error(403)})
     assert "kuiper" in fetched
     assert not any(status == "skipped" for _, status in logged)
+
+
+def test_omm_renders_six_digit_norad_as_alpha5():
+    # CelesTrak's TLE text omits objects past 99999; OMM carries them.
+    from sgp4.api import Satrec
+
+    from src.clients.celestrak import CelesTrakClient
+
+    rec = {
+        "OBJECT_NAME": "STRIX-12", "OBJECT_ID": "2026-223A", "EPOCH": "2026-10-24T04:44:37.155264",
+        "MEAN_MOTION": 15.04050839, "ECCENTRICITY": 0.0014659, "INCLINATION": 37.8647,
+        "RA_OF_ASC_NODE": 118.0605, "ARG_OF_PERICENTER": 150.6021, "MEAN_ANOMALY": 209.5565,
+        "EPHEMERIS_TYPE": 0, "CLASSIFICATION_TYPE": "U", "NORAD_CAT_ID": 100829,
+        "ELEMENT_SET_NO": 999, "REV_AT_EPOCH": 424, "BSTAR": 0.00021802,
+        "MEAN_MOTION_DOT": 2.976e-05, "MEAN_MOTION_DDOT": 0,
+    }
+    (tle,) = CelesTrakClient._omm_to_tles([rec])
+    assert (tle.name, tle.norad_id) == ("STRIX-12", 100829)
+    assert tle.line1.startswith("1 A0829U") and tle.line2.startswith("2 A0829 ")
+    assert Satrec.twoline2rv(tle.line1, tle.line2).satnum == 100829

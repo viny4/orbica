@@ -1,7 +1,12 @@
-"""CelesTrak client — fetches TLE / GP element sets for live satellites.
+"""CelesTrak client — fetches GP element sets for live satellites.
 
-CelesTrak groups satellites (active, starlink, gps-ops, etc.). We pull the TLE
-text format and parse it into (name, line1, line2) triples.
+CelesTrak groups satellites (active, starlink, gps-ops, etc.). We pull the OMM
+JSON format and render each record as a (name, norad_id, line1, line2) TLE.
+
+Why not FORMAT=tle: catalog numbers passed 99999 in mid-2026, and the TLE text
+output silently omits every object that doesn't fit five digits — so no
+satellite launched since June was ever ingested. OMM carries all of them;
+sgp4's exporter writes six-digit numbers in Alpha-5 (100829 → "A0829").
 Docs: https://celestrak.org/NORAD/documentation/gp-data-formats.php
 """
 from __future__ import annotations
@@ -11,8 +16,10 @@ from dataclasses import dataclass
 from typing import Iterator
 
 import httpx
-from src.clients.http_retry import http_retry
+from sgp4 import exporter, omm
+from sgp4.api import Satrec
 
+from src.clients.http_retry import http_retry
 from src.config import settings
 
 log = logging.getLogger("celestrak")
@@ -21,13 +28,9 @@ log = logging.getLogger("celestrak")
 @dataclass(frozen=True)
 class TLE:
     name: str
+    norad_id: int
     line1: str
     line2: str
-
-    @property
-    def norad_id(self) -> int:
-        # NORAD catalog number is columns 3-7 of line 1.
-        return int(self.line1[2:7])
 
 
 class CelesTrakClient:
@@ -50,22 +53,29 @@ class CelesTrakClient:
 
     # Transient errors only (429/5xx/network), honouring Retry-After — see http_retry.
     @http_retry(attempts=5, cap=60)
-    def _get_text(self, params: dict[str, str]) -> str:
+    def _get_json(self, params: dict[str, str]) -> list[dict]:
         url = f"{self.base_url}/NORAD/elements/gp.php"
         resp = self._client.get(url, params=params)
         resp.raise_for_status()
-        return resp.text
+        return resp.json()
 
     def group(self, group: str = "active") -> Iterator[TLE]:
         """Yield TLEs for a CelesTrak GROUP (active, starlink, gps-ops, ...)."""
-        text = self._get_text({"GROUP": group, "FORMAT": "tle"})
-        yield from self._parse_tle_text(text)
+        yield from self._omm_to_tles(self._get_json({"GROUP": group, "FORMAT": "json"}))
 
     @staticmethod
-    def _parse_tle_text(text: str) -> Iterator[TLE]:
-        lines = [ln.rstrip() for ln in text.splitlines() if ln.strip()]
-        # TLE files are 3-line stanzas: name, line1, line2.
-        for i in range(0, len(lines) - 2, 3):
-            name, l1, l2 = lines[i], lines[i + 1], lines[i + 2]
-            if l1.startswith("1 ") and l2.startswith("2 "):
-                yield TLE(name=name.strip(), line1=l1, line2=l2)
+    def _omm_to_tles(records: list[dict]) -> Iterator[TLE]:
+        for rec in records:
+            try:
+                sat = Satrec()
+                omm.initialize(sat, rec)
+                line1, line2 = exporter.export_tle(sat)
+            except (KeyError, ValueError) as exc:
+                log.warning("skipping malformed OMM record %s: %s", rec.get("NORAD_CAT_ID"), exc)
+                continue
+            yield TLE(
+                name=(rec.get("OBJECT_NAME") or "").strip(),
+                norad_id=int(rec["NORAD_CAT_ID"]),
+                line1=line1,
+                line2=line2,
+            )

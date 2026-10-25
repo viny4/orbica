@@ -27,8 +27,20 @@ type Propagator struct {
 
 // New parses a TLE pair into a reusable propagator.
 func New(noradID int, name, line1, line2 string) Propagator {
+	line1, line2 = numericSatnum(line1), numericSatnum(line2)
 	sat := satellite.TLEToSat(line1, line2, satellite.GravityWGS84)
 	return Propagator{NoradID: noradID, Name: name, sat: sat}
+}
+
+// numericSatnum blanks an Alpha-5 catalog number (columns 3-7, e.g. "A0829" for
+// 100829). go-satellite parses that field with strconv and log.Fatal()s on a
+// letter, which would kill the server. SGP4 never uses the number in its math,
+// and callers carry the real NORAD id separately.
+func numericSatnum(line string) string {
+	if len(line) < 7 || (line[2] >= '0' && line[2] <= '9') || line[2] == ' ' {
+		return line
+	}
+	return line[:2] + "00000" + line[7:]
 }
 
 // At computes the geodetic position at time t (UTC).

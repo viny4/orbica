@@ -93,7 +93,11 @@ def link() -> tuple[int, int]:
                 eid = assigned.get(p)
                 for sid in g["ids"]:
                     cp.write_row((sid, eid))
-        cur.execute("UPDATE satellites s SET launch_event_id = st.le_id FROM link_stage st WHERE s.id = st.sat_id")
+        # Write only real changes — this runs every sync over ~27k satellites.
+        cur.execute(
+            "UPDATE satellites s SET launch_event_id = st.le_id FROM link_stage st "
+            "WHERE s.id = st.sat_id AND s.launch_event_id IS DISTINCT FROM st.le_id"
+        )
 
         linked = sum(len(g["ids"]) for p, g in groups.items() if p in assigned)
         log.info("COSPAR groups: %d, matched: %d, satellites linked: %d", len(groups), len(assigned), linked)
