@@ -241,16 +241,59 @@ export interface Overview {
   years: number;
 }
 
+// Space Intelligence rows, computed by services/intel from the TLE catalogue
+// and NOAA feeds (see lib/intel.ts for how the UI bands and words them).
+
+/** Two catalogued objects passing close, from the conjunction screen. */
+export interface Conjunction {
+  sat_a_name: string;
+  sat_b_name: string;
+  sat_a_slug: string | null;
+  sat_b_slug: string | null;
+  /** Sampled time of closest approach. */
+  tca: string;
+  miss_km: number;
+  rel_speed_kms: number;
+}
+
+/** An object whose perigee is low enough that drag is bringing it down. */
+export interface Reentry {
+  name: string;
+  slug: string | null;
+  perigee_km: number;
+  apogee_km: number;
+  status: "imminent" | "decaying" | "low";
+  /** Rough days to reentry, counted from when the row was computed. */
+  est_days: number | null;
+}
+
+export interface SpaceWeather {
+  kp: number;
+  kp_state: string | null;
+  solar_wind_kms: number | null;
+  note: string | null;
+  captured_at: string | null;
+}
+
+/** Derived alerts: kind is storm | reentry | conjunction. */
+export interface SpaceEvent {
+  kind: string;
+  title: string;
+  detail: string | null;
+  occurred_at: string;
+  href: string | null;
+}
+
 export const api = {
   timelineYears: () => get<YearSummary[]>("/timeline/years"),
   rocketArticles: (id: string) => get<Article[]>(`/rockets/${id}/articles`, 600),
   satelliteArticles: (id: string) => get<Article[]>(`/satellites/${id}/articles`, 600),
   rocketPayloads: (id: string) => get<Satellite[]>(`/rockets/${id}/payloads`),
   launch: (id: string) => getOne<Record<string, any>>(`/launches/${id}`),
-  intelSpaceWeather: () => get<Record<string, any> | null>("/intel/spaceweather", 300),
-  intelEvents: () => get<any[]>("/intel/events", 300),
-  intelConjunctions: () => get<any[]>("/intel/conjunctions", 300),
-  intelReentries: () => get<any[]>("/intel/reentries", 300),
+  intelSpaceWeather: () => get<SpaceWeather | null>("/intel/spaceweather", 300),
+  intelEvents: () => get<SpaceEvent[]>("/intel/events", 300),
+  intelConjunctions: () => get<Conjunction[]>("/intel/conjunctions", 300),
+  intelReentries: () => get<Reentry[]>("/intel/reentries", 300),
   onThisDay: (limit = 10) => get<LaunchRow[]>(`/timeline/on-this-day?limit=${limit}`, 3600),
   timelineYear: (year: number) => get<LaunchRow[]>(`/timeline/years/${year}`),
   upcoming: (limit = 4) => get<LaunchRow[]>(`/launches/upcoming?limit=${limit}`, 60),
