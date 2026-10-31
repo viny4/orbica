@@ -24,25 +24,30 @@ jobs:
       run:
         working-directory: services/api
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.22"
           cache-dependency-path: services/api/go.sum
       - run: go vet ./...
       - run: go test ./...
 
+      # Without a hook (e.g. while the Render service is suspended) the API has
+      # still been vetted and tested above, so warn and skip rather than fail.
       - name: Trigger Render deploy
+        id: deploy
         env:
           HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
           if [ -z "$HOOK" ]; then
-            echo "::error::RENDER_DEPLOY_HOOK_URL secret is not set"
-            exit 1
+            echo "::warning::RENDER_DEPLOY_HOOK_URL secret is not set, so nothing was deployed"
+            exit 0
           fi
           curl -fsS -X POST "$HOOK?ref=${GITHUB_SHA}"
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
 
       - name: Wait for the API to come back healthy
+        if: steps.deploy.outputs.deployed == 'true'
         run: |
           url="https://orbica-api.onrender.com/health"
           sleep 90 # Docker build on the free plan takes ~30-60s before the swap
