@@ -205,6 +205,46 @@ def derive_constellation_specs() -> int:
     return total
 
 
+def fill_missing_slugs() -> int:
+    """Give every satellite that lacks one a URL slug.
+
+    Slugs come from data/schemas/06_slugs.sql, which ran once: every object
+    added since (new launches, NORAD numbers past 99999) had none, so it had no
+    detail page and the live tracker couldn't follow it. Same rule here: the
+    lower-cased name with other characters folded into hyphens. A slug that's
+    already taken gets the NORAD number appended, which keeps it unique.
+    """
+    with cursor() as cur:
+        cur.execute(
+            """
+            WITH b AS (
+              SELECT id, norad_id,
+                     COALESCE(NULLIF(trim(BOTH '-' FROM lower(regexp_replace(COALESCE(name, ''), '[^a-zA-Z0-9]+', '-', 'g'))), ''), 'object') AS base
+              FROM satellites
+              WHERE slug IS NULL
+            ), c AS (
+              SELECT id,
+                     CASE WHEN ROW_NUMBER() OVER (PARTITION BY base ORDER BY norad_id NULLS LAST, id) = 1
+                               AND NOT EXISTS (SELECT 1 FROM satellites s WHERE s.slug = b.base)
+                          THEN base
+                          ELSE base || '-' || COALESCE(norad_id::text, left(id::text, 8))
+                     END AS slug
+              FROM b
+            )
+            UPDATE satellites t SET slug = c.slug
+            FROM c
+            WHERE t.id = c.id
+              AND NOT EXISTS (SELECT 1 FROM satellites s WHERE s.slug = c.slug)
+              -- two new rows can't claim the same slug in one statement
+              AND c.slug IN (SELECT slug FROM c GROUP BY slug HAVING count(*) = 1)
+            """
+        )
+        filled = cur.rowcount
+    if filled:
+        log.info("gave %d satellites a slug", filled)
+    return filled
+
+
 def prune_tle_snapshots(days: int = 1) -> int:
     """Drop TLE snapshots older than `days`, but always keep each satellite's
     newest snapshot — otherwise a satellite that stopped appearing in the

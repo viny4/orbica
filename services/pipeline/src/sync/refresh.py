@@ -139,6 +139,9 @@ def main() -> int:
     # (fill-only), and fresh operational status. Before derived-fields, which
     # turns owner_code into an operator name.
     _step("satcat-fill", enrich_satellites.fill_active)
+    # URL slugs for objects added above, so they get a detail page and can be
+    # tracked (the original slug backfill only covered what existed then).
+    _step("satellite-slugs", satellites_seed.fill_missing_slugs)
     # Tie satellites back to their launch by COSPAR group (one launch per group).
     _step("link-launches", link_launches.link)
     # Fill constellation specs + pad operators, refresh news, rebuild summary.
