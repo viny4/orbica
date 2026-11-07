@@ -87,9 +87,12 @@ export default async function UpcomingPage() {
                     <Link href={`/launches/${l.id}`} className="block truncate text-base font-light uppercase transition-colors hover:text-accent">
                       {getLaunchTitle(l.mission_name, l.name, l.rocket_name)}
                     </Link>
+                    {/* All three truncate: agency names in particular run long
+                        enough ("China Aerospace Science and Technology
+                        Corporation") to widen the page past a phone viewport. */}
                     <dl className="space-y-0.5 font-mono text-[11px] text-ink-3">
-                      <div>Vehicle: <span className="text-ink-2">{l.rocket_name || "—"}</span></div>
-                      <div>Agency: <span className="text-ink-2">{l.agency_name || "—"}</span></div>
+                      <div className="truncate">Vehicle: <span className="text-ink-2">{l.rocket_name || "—"}</span></div>
+                      <div className="truncate">Agency: <span className="text-ink-2">{l.agency_name || "—"}</span></div>
                       <div className="truncate">Pad: <span className="text-ink-2">{l.site_name || "—"}</span></div>
                     </dl>
                   </div>

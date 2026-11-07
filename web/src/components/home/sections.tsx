@@ -101,13 +101,16 @@ export async function UpcomingSection() {
       </Link>
       <ul className="grid gap-px bg-line">
         {rest.map((l, i) => (
-          <li key={l.id} className="reveal" style={{ ["--i" as string]: i + 1 }}>
-            <Link href={`/launches/${l.id}`} className="tile group flex h-full flex-col justify-between gap-3 p-5 sm:p-6">
+          <li key={l.id} className="reveal min-w-0" style={{ ["--i" as string]: i + 1 }}>
+            <Link href={`/launches/${l.id}`} className="tile group flex h-full min-w-0 flex-col justify-between gap-3 p-5 sm:p-6">
               <div className="flex items-center justify-between gap-3">
                 <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-4">{dateFmt(l.launch_time)}</span>
                 {l.launch_time && <Countdown target={l.launch_time} />}
               </div>
-              <div>
+              {/* min-w-0: a grid/flex item refuses to shrink below its content's
+                  intrinsic width by default, so a long agency name kept the
+                  `truncate` below from ever clipping and widened the whole page. */}
+              <div className="min-w-0">
                 <div className="line-clamp-1 text-lg font-light transition-colors group-hover:text-accent">
                   {getLaunchTitle(l.mission_name, l.name, l.rocket_name)}
                 </div>
