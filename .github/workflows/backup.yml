@@ -1,0 +1,76 @@
+name: Database Backup
+
+# Nightly pg_dump of the production database, kept as a workflow artifact.
+#
+# What is NOT in the dump's data:
+#   - tle_snapshots: orbital elements, re-downloaded from CelesTrak every sync.
+#   - spatial_ref_sys: PostGIS's built-in reference table.
+# Everything that can't be rebuilt from a source (reentry_predictions,
+# analytics_events, sync_logs) is included.
+#
+# Restore:  pg_restore --no-owner --no-privileges -d "$TARGET_URL" orbica.dump
+
+on:
+  schedule:
+    # 03:30 UTC: between the 00:00 and 06:00 syncs, so a dump never races one.
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: orbica-db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Dump production database
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The server is Postgres 17; pg_dump must be the same major version or newer.
+      - name: Install pg_dump 17
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Dump
+        env:
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+        run: |
+          /usr/lib/postgresql/17/bin/pg_dump "$POSTGRES_URL" \
+            --format=custom --compress=9 --no-owner --no-privileges \
+            --schema=public \
+            --exclude-table-data=tle_snapshots \
+            --exclude-table-data=spatial_ref_sys \
+            --file=orbica.dump
+
+      # A dump that "succeeds" but is nearly empty (wrong database, permissions)
+      # must fail loudly instead of quietly replacing the last good backup.
+      - name: Verify
+        run: |
+          size=$(stat -c %s orbica.dump)
+          tables=$(/usr/lib/postgresql/17/bin/pg_restore --list orbica.dump | grep -c "TABLE DATA")
+          echo "dump size: $((size / 1024 / 1024)) MB, tables with data: $tables"
+          /usr/lib/postgresql/17/bin/pg_restore --list orbica.dump > toc.txt
+          for t in satellites launch_events reentry_predictions sync_logs; do
+            grep -q "TABLE DATA public $t " toc.txt \
+              || { echo "::error::$t missing from dump"; exit 1; }
+          done
+          # analytics_events is partitioned by month: its rows live in the
+          # analytics_events_YYYY_MM partitions, not the parent.
+          grep -q "TABLE DATA public analytics_events_" toc.txt \
+            || { echo "::error::analytics partitions missing from dump"; exit 1; }
+          [ "$size" -gt 5000000 ] || { echo "::error::dump is only $size bytes"; exit 1; }
+          [ "$tables" -ge 20 ] || { echo "::error::only $tables tables have data"; exit 1; }
+
+      # 14 daily copies. Private-repo artifact storage is limited, so keep the
+      # window short; a bad sync is noticed within days, not weeks.
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: orbica-db-${{ github.run_id }}
+          path: orbica.dump
+          retention-days: 14
+          compression-level: 0  # already compressed by pg_dump
