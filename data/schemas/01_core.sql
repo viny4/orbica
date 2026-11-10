@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS launch_sites (
     code VARCHAR(50),
     operator_id UUID REFERENCES agencies(id),
     country_code CHAR(3),
-    location GEOGRAPHY(POINT, 4326),
+    location extensions.GEOGRAPHY(POINT, 4326),
     altitude_m INT,
     active BOOLEAN DEFAULT TRUE,
     ll2_id INT UNIQUE,
