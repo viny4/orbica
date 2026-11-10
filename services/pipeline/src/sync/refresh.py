@@ -178,6 +178,19 @@ def main() -> int:
     critical_ok &= _step("news", articles.ingest)
     _step("year-summary", refresh_year_summary)
 
+    # Sanity check the data this run left behind (counts vs floors and the
+    # previous run). Recorded as its own job so alerting can watch one row.
+    try:
+        from src.sync import health
+
+        healthy, health_details = health.check()
+        for problem in health_details["problems"]:
+            log.error("DATA HEALTH: %s", problem)
+        log_sync("data-health", "success" if healthy else "failure", 0, 0, health_details)
+    except Exception as exc:
+        log.exception("data-health check could not run")
+        log_sync("data-health", "failure", 0, 0, {"error": str(exc)})
+
     status = "success" if critical_ok else "failure"
     log_sync("refresh-run", status, 0, 0, {"message": "All steps executed", "critical_ok": critical_ok})
     log.info("---- refresh run end (%s) ----", "ok" if critical_ok else "with errors")
