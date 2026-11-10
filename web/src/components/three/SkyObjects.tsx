@@ -4,6 +4,7 @@ import { useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html, Line } from "@react-three/drei";
 import * as THREE from "three";
+import { PALETTE } from "@/lib/palette";
 
 // Celestial backdrop for Sky View: the brightest stars, a handful of
 // constellation stick figures, and the classical planets. All positions are
@@ -339,7 +340,7 @@ function ConstellationLines({ radius, showLabels }: { radius: number; showLabels
             <Line
               key={i}
               points={[l.a, l.b]}
-              color="#5b8cff"
+              color={PALETTE.steel}
               lineWidth={1}
               transparent
               opacity={0.22}

@@ -37,7 +37,7 @@ export default async function UpcomingPage() {
         <>
           {/* ── Spotlight ── */}
           <section className="relative overflow-hidden border border-accent/30 bg-gradient-to-br from-white/[0.02] via-transparent to-accent/[0.02]">
-            <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(125,249,255,0.14),transparent_65%)]" />
+            <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(255,104,91,0.14),transparent_65%)]" />
             <div className="relative flex flex-col gap-8 p-6 sm:p-10 md:flex-row md:items-center md:justify-between">
               <div className="max-w-xl space-y-4">
                 <div className="flex items-center gap-2.5">

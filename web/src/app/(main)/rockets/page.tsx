@@ -75,7 +75,7 @@ export default async function RocketsPage({ searchParams }: { searchParams: { fi
               const img = r.thumbnail_url || r.image_url;
               return (
                 <Link key={r.id} href={`/rockets/${r.slug}`} className="tile group defer-render">
-                  <div className="relative aspect-[4/3] overflow-hidden bg-gradient-to-b from-[#0a1020] to-[#05070f]">
+                  <div className="relative aspect-[4/3] overflow-hidden bg-gradient-to-b from-surface-2 to-void">
                     {img ? (
                       <SafeImg
                         src={img}
@@ -86,7 +86,7 @@ export default async function RocketsPage({ searchParams }: { searchParams: { fi
                     ) : (
                       <NoPhoto />
                     )}
-                    <div className="absolute right-2 top-2 flex gap-1.5">
+                    <div className="absolute right-2 top-2 flex gap-1.5 [&>span]:bg-void/85 [&>span]:backdrop-blur-sm">
                       {r.reusable && <Chip tone="accent">Reusable</Chip>}
                     </div>
                   </div>

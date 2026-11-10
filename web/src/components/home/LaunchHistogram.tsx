@@ -1,4 +1,5 @@
 import type { YearSummary } from "@/lib/api";
+import { PALETTE } from "@/lib/palette";
 
 // Orbital launches per year since Sputnik, as a pure SVG (server-rendered, no
 // client JS). The shape tells the story at a glance: the 1960s–80s Cold War
@@ -32,12 +33,12 @@ export function LaunchHistogram({ years, className = "" }: { years: YearSummary[
     >
       <defs>
         <linearGradient id="lh-bar" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="#7df9ff" stopOpacity="0.95" />
-          <stop offset="1" stopColor="#5b8cff" stopOpacity="0.25" />
+          <stop offset="0" stopColor={PALETTE.steel} stopOpacity="0.85" />
+          <stop offset="1" stopColor={PALETTE.steel} stopOpacity="0.15" />
         </linearGradient>
       </defs>
       {[0.25, 0.5, 0.75].map((f) => (
-        <line key={f} x1="0" x2={W} y1={(H - PAD_B) * f} y2={(H - PAD_B) * f} stroke="rgb(148 170 220 / 0.08)" />
+        <line key={f} x1="0" x2={W} y1={(H - PAD_B) * f} y2={(H - PAD_B) * f} stroke="rgb(244 237 224 / 0.07)" />
       ))}
       {data.map((d, i) => {
         const h = Math.max(1, (d.total_launches / max) * (H - PAD_B - 6));
@@ -49,7 +50,7 @@ export function LaunchHistogram({ years, className = "" }: { years: YearSummary[
             y={H - PAD_B - h}
             width={barW}
             height={h}
-            fill={isPeak ? "#7df9ff" : "url(#lh-bar)"}
+            fill={isPeak ? PALETTE.coral : "url(#lh-bar)"}
             opacity={isPeak ? 1 : 0.85}
           />
         );
@@ -58,8 +59,8 @@ export function LaunchHistogram({ years, className = "" }: { years: YearSummary[
         const x = (t - first) * slot;
         return (
           <g key={t}>
-            <line x1={x} x2={x} y1={H - PAD_B} y2={H - PAD_B + 4} stroke="rgb(148 170 220 / 0.35)" />
-            <text x={x} y={H - 3} fill="rgb(232 238 255 / 0.4)" fontSize="10" fontFamily="var(--font-mono)" textAnchor="middle">
+            <line x1={x} x2={x} y1={H - PAD_B} y2={H - PAD_B + 4} stroke="rgb(244 237 224 / 0.3)" />
+            <text x={x} y={H - 3} fill="rgb(244 237 224 / 0.56)" fontSize="10" fontFamily="var(--font-mono)" textAnchor="middle">
               {t}
             </text>
           </g>

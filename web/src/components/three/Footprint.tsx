@@ -4,6 +4,7 @@ import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { Line } from "@react-three/drei";
 import { EARTH_R, EARTH_KM, latLngAltToVec3, type Vec3 } from "./geo";
+import { PALETTE } from "@/lib/palette";
 
 interface Props {
   lat: number;
@@ -12,7 +13,7 @@ interface Props {
   color?: string;
 }
 
-export function Footprint({ lat, lng, altKm, color = "#7df9ff" }: Props) {
+export function Footprint({ lat, lng, altKm, color = PALETTE.coral }: Props) {
   const diskRef = useRef<THREE.Mesh>(null);
   const coneRef = useRef<THREE.Mesh>(null);
 

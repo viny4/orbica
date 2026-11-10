@@ -135,7 +135,7 @@ export default function SatelliteBrowser({ initialFilters, initialItems }: { ini
             <Link key={s.id} href={`/satellites/${s.slug}`} className="tile group defer-render">
               {/* Barely 3% of the catalogue has a photograph — the rest get a
                   generated diagram, which also catches a dead CDN URL. */}
-              <div className="relative aspect-[16/10] overflow-hidden bg-gradient-to-b from-[#0a1020] to-[#05070f]">
+              <div className="relative aspect-[16/10] overflow-hidden bg-gradient-to-b from-surface-2 to-void">
                 {s.image_url ? (
                   <SafeImg
                     src={s.image_url}

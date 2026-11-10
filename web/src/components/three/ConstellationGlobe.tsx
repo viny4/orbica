@@ -13,6 +13,7 @@ import { CountryLabels } from "./CountryLabels";
 import { Footprint } from "./Footprint";
 import { apiFetch } from "@/lib/clientApi";
 import { decodeLivePositions, type LivePos } from "@/lib/livePositions";
+import { PALETTE } from "@/lib/palette";
 
 
 interface SatelliteMeta {
@@ -118,10 +119,10 @@ function TrackedSatellite({ norad, line1, line2, onTelemetry }: {
 
   return (
     <>
-      {orbit.length > 1 && <Line points={orbit} color="#7df9ff" lineWidth={2} transparent opacity={0.85} />}
+      {orbit.length > 1 && <Line points={orbit} color={PALETTE.coral} lineWidth={2} transparent opacity={0.85} />}
       <mesh ref={glow}>
         <sphereGeometry args={[0.07, 16, 16]} />
-        <meshBasicMaterial color="#7df9ff" transparent opacity={0.3} />
+        <meshBasicMaterial color={PALETTE.coral} transparent opacity={0.3} />
       </mesh>
       <group ref={marker}>
         <ProceduralSatelliteModel />
@@ -223,7 +224,7 @@ function ConstellationMesh({ positions, onPick }: { positions: LivePos[]; onPick
     if (ctx) {
       const grad = ctx.createRadialGradient(8, 8, 0, 8, 8, 8);
       grad.addColorStop(0, "rgba(255, 255, 255, 1)");
-      grad.addColorStop(0.3, "rgba(125, 249, 255, 0.8)");
+      grad.addColorStop(0.3, "rgba(244, 237, 224, 0.8)");
       grad.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 16, 16);
@@ -250,7 +251,7 @@ function ConstellationMesh({ positions, onPick }: { positions: LivePos[]; onPick
           map={sprite}
           transparent
           depthWrite={false}
-          color="#7df9ff"
+          color={PALETTE.steel}
           blending={THREE.AdditiveBlending}
           sizeAttenuation={true}
         />
@@ -260,7 +261,7 @@ function ConstellationMesh({ positions, onPick }: { positions: LivePos[]; onPick
       <lineSegments ref={linesRef}>
         <bufferGeometry />
         <lineBasicMaterial
-          color="#7df9ff"
+          color={PALETTE.steel}
           transparent
           opacity={0.16}
           blending={THREE.AdditiveBlending}
@@ -347,7 +348,7 @@ export default function ConstellationGlobe({ satellites, constellationName }: Co
                 lat={telemetry.lat}
                 lng={telemetry.lng}
                 altKm={telemetry.altKm}
-                color="#7df9ff"
+                color={PALETTE.coral}
               />
             )}
           </Suspense>
@@ -384,7 +385,7 @@ export default function ConstellationGlobe({ satellites, constellationName }: Co
       <div className="absolute top-3 right-3 text-[10px] text-ink-4 font-mono bg-black/55 backdrop-blur px-2.5 py-1.5 border border-line flex items-center gap-2">
         <span
           className={`inline-block w-2.5 h-2.5 rounded-full ${
-            status === "live" ? "bg-success" : status === "connecting" ? "bg-amber-400" : "bg-red-400"
+            status === "live" ? "bg-success" : status === "connecting" ? "bg-warning" : "bg-danger"
           }`}
         />
         <span className="uppercase tracking-wider">

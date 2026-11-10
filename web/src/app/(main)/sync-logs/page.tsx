@@ -74,16 +74,16 @@ export default function SyncLogsPage() {
 
   // Group formatting for badges
   const getJobBadgeColor = (name: string) => {
-    if (name.startsWith("tle-")) return "border-blue-500/30 text-blue-400";
+    if (name.startsWith("tle-")) return "border-accent-blue/30 text-accent-blue";
     if (name === "launches") return "border-purple-500/30 text-purple-400";
     if (name === "news") return "border-emerald-500/30 text-success";
-    if (name === "refresh-run") return "border-cyan-500/30 text-cyan-400";
+    if (name === "refresh-run") return "border-accent/30 text-accent";
     return "border-line text-ink-3";
   };
 
   const renderItemList = (title: string, items: string[], type: "added" | "updated") => {
     if (!items || items.length === 0) return null;
-    const titleColor = type === "added" ? "text-emerald-400/80" : "text-blue-400/80";
+    const titleColor = type === "added" ? "text-success/80" : "text-accent-blue";
     return (
       <div className="mt-4">
         <h4 className={`text-[10px] uppercase tracking-widest ${titleColor} font-semibold mb-2`}>
@@ -94,7 +94,7 @@ export default function SyncLogsPage() {
             <div key={index} className="py-1">
               <Link 
                 href={`/search?q=${encodeURIComponent(item)}`}
-                className="text-ink hover:text-accent transition-colors underline decoration-white/20 hover:decoration-[var(--color-space-accent-2)] underline-offset-2"
+                className="text-ink hover:text-accent transition-colors underline decoration-white/20 hover:decoration-accent underline-offset-2"
               >
                 {item}
               </Link>
@@ -124,7 +124,7 @@ export default function SyncLogsPage() {
           <span className="text-[10px] uppercase tracking-wider text-ink-4 font-mono">Last Run Status</span>
           {lastSync ? (
             <div className="flex items-center gap-2.5 mt-2">
-              <span className={`w-3 h-3 rounded-full ${lastSync.status === "success" ? "bg-success animate-pulse" : "bg-red-500 animate-ping"}`} />
+              <span className={`w-3 h-3 rounded-full ${lastSync.status === "success" ? "bg-success animate-pulse" : "bg-danger animate-ping"}`} />
               <span className="text-lg font-light uppercase tracking-wider text-white">
                 {lastSync.status === "success" ? "Succeeded" : "Failed"}
               </span>
@@ -159,7 +159,7 @@ export default function SyncLogsPage() {
 
         <div className="border border-line bg-white/[0.015] p-5 flex flex-col justify-between">
           <span className="text-[10px] uppercase tracking-wider text-ink-4 font-mono">Updates Applied</span>
-          <div className="text-2xl font-light text-blue-400 mt-2">
+          <div className="text-2xl font-light text-accent-blue mt-2">
             {totalUpdated.toLocaleString()}
           </div>
           <span className="text-[10px] font-mono text-ink-4 mt-1">
@@ -169,7 +169,7 @@ export default function SyncLogsPage() {
       </div>
 
       {/* ── Filters ── */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border border-line bg-[#05070f] p-4">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border border-line bg-surface p-4">
         <form onSubmit={handleSearch} className="relative w-full sm:w-72 flex gap-2">
           <input
             type="text"
@@ -209,7 +209,7 @@ export default function SyncLogsPage() {
       </div>
 
       {/* ── Audit Logs List ── */}
-      <div className="border border-line bg-[#04060a] divide-y divide-line">
+      <div className="border border-line bg-surface divide-y divide-line">
         {logs.map((log) => {
           const isExpanded = expandedId === log.id;
           const hasDetails = log.details && Object.keys(log.details).length > 0;
@@ -243,7 +243,7 @@ export default function SyncLogsPage() {
                     <span className={log.records_added > 0 ? "text-success" : "text-ink-4"}>
                       +{log.records_added}
                     </span>
-                    <span className={log.records_updated > 0 ? "text-blue-400" : "text-ink-4"}>
+                    <span className={log.records_updated > 0 ? "text-accent-blue" : "text-ink-4"}>
                       {log.records_updated} mod
                     </span>
                   </div>
@@ -252,7 +252,7 @@ export default function SyncLogsPage() {
                     className={`text-[9px] uppercase tracking-widest px-2 py-0.5 border ${
                       log.status === "success"
                         ? "border-emerald-500/20 text-success"
-                        : "border-red-500/20 text-danger animate-pulse"
+                        : "border-danger/20 text-danger animate-pulse"
                     }`}
                   >
                     {log.status}
@@ -334,7 +334,7 @@ export default function SyncLogsPage() {
                                 <span className="text-[9px] uppercase tracking-wider text-ink-4 block">{k}</span>
                                 <span className="text-success font-bold">+{val.added || 0}</span>
                                 <span className="text-ink-4 text-[10px] ml-1">/</span>
-                                <span className="text-blue-400 font-bold ml-1">{val.updated || 0}</span>
+                                <span className="text-accent-blue font-bold ml-1">{val.updated || 0}</span>
                               </div>
                             );
                           })}
@@ -361,7 +361,7 @@ export default function SyncLogsPage() {
 
                   {/* Error Output */}
                   {detailsList.error && (
-                    <div className="border border-red-500/20 bg-red-500/5 p-3 text-danger mt-4">
+                    <div className="border border-danger/20 bg-danger/5 p-3 text-danger mt-4">
                       <div className="text-[10px] uppercase tracking-widest font-semibold mb-1">Execution Error</div>
                       <pre className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed">{detailsList.error}</pre>
                     </div>

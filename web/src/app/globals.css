@@ -6,48 +6,63 @@
    ease-out-expo…), so pages compose tokens instead of hard-coding hex values.
    The original --color-space-* names stay as aliases for existing markup. */
 @theme {
-  --font-sans: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  /* Display headings share Space Grotesk (the old .font-serif hook still works). */
-  --font-serif: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: var(--font-sora), ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  /* Display headings share Sora (the old .font-serif hook still works). */
+  --font-serif: var(--font-sora), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-dm-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Surfaces, darkest to lightest. */
-  --color-void: #03050a;
-  --color-surface: #070b16;
-  --color-surface-2: #0b1222;
-  --color-surface-3: #111b31;
+  /* Palette: deep navy (#142130), warm cream (#F4EDE0), coral (#FF685B).
+     JS consumers (SVG charts, three.js scenes) import the same values from
+     lib/palette.ts — keep the two in sync. */
 
-  /* Hairlines: a cool blue-white so borders read as instrument lines, not grey. */
-  --color-line: rgb(148 170 220 / 0.12);
-  --color-line-strong: rgb(148 170 220 / 0.24);
+  /* Surfaces, darkest to lightest. The page sits on a navy a step deeper than
+     #142130 so cards on it still read as raised. */
+  --color-void: #0d1722;
+  --color-surface: #142130;
+  --color-surface-2: #1b2b3e;
+  --color-surface-3: #233649;
+
+  /* Hairlines: cream at low alpha, so borders stay warm instead of blue-grey. */
+  --color-line: rgb(244 237 224 / 0.1);
+  --color-line-strong: rgb(244 237 224 / 0.2);
 
   /* Text, in four steps of emphasis. Even the faintest step clears WCAG AA
-     (4.5:1) for small text on the card surface (#070b16): ink-4 ≈ 4.7:1,
-     ink-3 ≈ 6.4:1, ink-2 ≈ 9.9:1. Anything dimmer is decoration and must be
-     aria-hidden. */
-  --color-ink: #e8eeff;
-  --color-ink-2: rgb(232 238 255 / 0.76);
-  --color-ink-3: rgb(232 238 255 / 0.6);
-  --color-ink-4: rgb(232 238 255 / 0.5);
+     (4.5:1) for small text up to surface-2: on the card surface (#142130)
+     ink-4 ≈ 5.0:1, ink-3 ≈ 6.5:1, ink-2 ≈ 9.0:1, ink ≈ 14:1. Anything dimmer
+     is decoration and must be aria-hidden. */
+  --color-ink: #f4ede0;
+  --color-ink-2: rgb(244 237 224 / 0.78);
+  --color-ink-3: rgb(244 237 224 / 0.64);
+  --color-ink-4: rgb(244 237 224 / 0.56);
 
-  /* Signal colours. Cyan is the brand highlight — use it sparingly. */
-  --color-accent: #7df9ff;
-  --color-accent-blue: #5b8cff;
+  /* Signal colours. Coral is the brand highlight (5.7:1 on surface) — keep it
+     to ~5-10% of a screen: primary actions, live/launch moments, the one
+     number that matters. Text on a coral fill must be navy, never white
+     (white on coral is 2.8:1). Steel blue is the cool secondary for data and
+     supporting accents. Danger is a rose, 20° of hue away from coral, so a
+     failure never reads as a brand highlight — still pair it with a label. */
+  --color-accent: #ff685b;
+  --color-accent-blue: #8cb8d8;
   --color-success: #34d399;
-  --color-danger: #f87171;
-  --color-warning: #fbbf24;
+  --color-danger: #ff4d79;
+  --color-warning: #f5b841;
+
+  /* Tailwind's white/black now mean cream/deep navy, so the many text-white,
+     bg-white/10 and bg-black/60 utilities follow the palette automatically. */
+  --color-white: #f4ede0;
+  --color-black: #08111b;
 
   /* Legacy aliases (pre-token markup and inline styles still reference these). */
-  --color-space-bg: #05070f;
-  --color-space-panel: #0d1322;
-  --color-space-border: #1c2740;
-  --color-space-accent: #5b8cff;
-  --color-space-accent-2: #7df9ff;
-  --color-space-text: #e6ecff;
-  --color-space-muted: #8a97b8;
+  --color-space-bg: #0d1722;
+  --color-space-panel: #142130;
+  --color-space-border: #26384c;
+  --color-space-accent: #8cb8d8;
+  --color-space-accent-2: #ff685b;
+  --color-space-text: #f4ede0;
+  --color-space-muted: #a8a397;
 
   /* Fluid type: scales with the viewport between phone and desktop sizes. */
-  --text-display: clamp(2.6rem, 1.35rem + 5.6vw, 6.5rem);
+  --text-display: clamp(2.4rem, 1.2rem + 4.8vw, 5.75rem);
   --text-display--line-height: 0.95;
   --text-title: clamp(2.25rem, 1.6rem + 2.9vw, 4.25rem);
   --text-title--line-height: 1;
@@ -97,15 +112,15 @@ h1, h2, .font-serif {
 
 body {
   background-image:
-    radial-gradient(ellipse 80% 50% at 20% -10%, rgb(91 140 255 / 0.09), transparent 60%),
-    radial-gradient(ellipse 60% 40% at 85% -5%, rgb(125 249 255 / 0.05), transparent 55%);
+    radial-gradient(ellipse 80% 50% at 20% -10%, rgb(140 184 216 / 0.08), transparent 60%),
+    radial-gradient(ellipse 60% 40% at 85% -5%, rgb(255 104 91 / 0.06), transparent 55%);
   background-repeat: no-repeat;
   text-rendering: optimizeLegibility;
 }
 
 ::selection {
-  background: rgb(125 249 255 / 0.28);
-  color: #fff;
+  background: rgb(255 104 91 / 0.32);
+  color: #fffaf1;
 }
 
 /* Must stay inside @layer base. Unlayered CSS outranks every cascade layer, and
@@ -128,7 +143,7 @@ body {
   /* Thin, quiet scrollbars that match the instrument-panel look. */
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgb(148 170 220 / 0.22) transparent;
+    scrollbar-color: rgb(244 237 224 / 0.2) transparent;
   }
 }
 
@@ -154,7 +169,7 @@ body {
     font-size: 0.6875rem;
     letter-spacing: 0.28em;
     text-transform: uppercase;
-    color: rgb(125 249 255 / 0.8);
+    color: var(--color-accent);
   }
 
   /* Cards: hairline border, near-black fill, a lift + accent edge on hover. */
@@ -162,7 +177,7 @@ body {
     position: relative;
     display: block;
     border: 1px solid var(--color-line);
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.022), rgb(255 255 255 / 0.008));
+    background: linear-gradient(180deg, rgb(244 237 224 / 0.03), rgb(244 237 224 / 0.01));
   }
   .card-link {
     transition:
@@ -171,8 +186,8 @@ body {
       transform var(--dur) var(--ease-out-expo);
   }
   .card-link:hover {
-    border-color: rgb(125 249 255 / 0.38);
-    background-color: rgb(125 249 255 / 0.025);
+    border-color: rgb(255 104 91 / 0.45);
+    background-color: rgb(255 104 91 / 0.035);
   }
   .card-link:active {
     transform: translateY(1px);
@@ -202,7 +217,8 @@ body {
     background: var(--color-surface-2);
   }
 
-  /* Buttons. Primary is solid white — the one bright thing on a dark page. */
+  /* Buttons. Primary is solid coral with navy text (5.7:1) — the one bright
+     thing on a dark page. Hover settles to cream. */
   .btn {
     display: inline-flex;
     align-items: center;
@@ -227,21 +243,21 @@ body {
     transform: scale(0.985);
   }
   .btn-primary {
-    background: #fff;
-    color: #03050a;
+    background: var(--color-accent);
+    color: #142130;
   }
   .btn-primary:hover {
-    background: var(--color-accent);
+    background: var(--color-ink);
   }
   .btn-secondary {
     border-color: var(--color-line-strong);
     color: var(--color-ink);
-    background: rgb(3 5 10 / 0.35);
+    background: rgb(13 23 34 / 0.4);
     backdrop-filter: blur(6px);
   }
   .btn-secondary:hover {
-    border-color: rgb(232 238 255 / 0.6);
-    background: rgb(255 255 255 / 0.04);
+    border-color: rgb(244 237 224 / 0.6);
+    background: rgb(244 237 224 / 0.05);
   }
   .btn-ghost {
     min-height: 0;
@@ -298,8 +314,8 @@ body {
   /* Faint coordinate grid — orbital-chart texture behind hero/feature areas. */
   .grid-lines {
     background-image:
-      linear-gradient(rgb(148 170 220 / 0.06) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(148 170 220 / 0.06) 1px, transparent 1px);
+      linear-gradient(rgb(244 237 224 / 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(244 237 224 / 0.05) 1px, transparent 1px);
     background-size: 64px 64px;
   }
 
@@ -351,12 +367,14 @@ body {
     position: absolute;
     inset: -5%;
     border-radius: 50%;
-    background: radial-gradient(circle, transparent 62%, rgb(91 140 255 / 0.2) 67%, transparent 73%);
+    background: radial-gradient(circle, transparent 62%, rgb(140 184 216 / 0.2) 67%, transparent 73%);
   }
+  /* The planet stays blue on purpose: coral orbits against it are the
+     palette's complementary pair. */
   .hero-ring {
     position: absolute;
     border-radius: 50%;
-    border: 1px solid rgb(125 249 255 / 0.18);
+    border: 1px solid rgb(255 104 91 / 0.28);
   }
   .hero-ring-1 {
     inset: -32%;
@@ -364,7 +382,7 @@ body {
   }
   .hero-ring-2 {
     inset: -58%;
-    border-color: rgb(91 140 255 / 0.12);
+    border-color: rgb(140 184 216 / 0.16);
     transform: rotateX(77deg) rotateZ(16deg);
   }
 

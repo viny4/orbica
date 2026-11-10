@@ -5,6 +5,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { latLngAltToVec3 } from "./geo";
+import { PALETTE } from "@/lib/palette";
 
 const COUNTRIES = [
   { name: "United States", lat: 37.0902, lng: -95.7129 },
@@ -48,7 +49,7 @@ function CountryMarker({ name, lat, lng }: { name: string; lat: number; lng: num
     <group ref={ref} position={pos}>
       <mesh>
         <sphereGeometry args={[0.006, 8, 8]} />
-        <meshBasicMaterial color="#7df9ff" transparent opacity={0.6} />
+        <meshBasicMaterial color={PALETTE.cream} transparent opacity={0.6} />
       </mesh>
       <Html distanceFactor={5.5} center>
         <div className="text-[8px] font-mono tracking-widest text-white/50 bg-black/75 px-1.5 py-0.5 border border-white/10 pointer-events-none uppercase whitespace-nowrap select-none">

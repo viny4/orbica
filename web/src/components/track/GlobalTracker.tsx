@@ -21,6 +21,7 @@ import { CountryLabels } from "@/components/three/CountryLabels";
 import { apiFetch } from "@/lib/clientApi";
 import { decodeLivePositions, type LivePos } from "@/lib/livePositions";
 import { startLocalTracker, rpcEnabled } from "@/lib/localTracker";
+import { PALETTE } from "@/lib/palette";
 
 interface Meta {
   id: string; // slug
@@ -505,7 +506,7 @@ function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick }
     {showMesh && linePosAttr && (
       <lineSegments ref={linesRef}>
         <bufferGeometry />
-        <lineBasicMaterial color="#7df9ff" transparent opacity={0.15} blending={THREE.AdditiveBlending} depthWrite={false} />
+        <lineBasicMaterial color={PALETTE.steel} transparent opacity={0.15} blending={THREE.AdditiveBlending} depthWrite={false} />
       </lineSegments>
     )}
     </>
@@ -609,7 +610,7 @@ function Bars({ data, colorOf, onClick, active }: {
             </span>
             <span className="text-ink-4">{v.toLocaleString()}</span>
           </div>
-          <div className="h-1 bg-white/5"><div className="h-full transition-all" style={{ width: `${(v / max) * 100}%`, background: colorOf ? colorOf(k) : "#5b8cff" }} /></div>
+          <div className="h-1 bg-white/5"><div className="h-full transition-all" style={{ width: `${(v / max) * 100}%`, background: colorOf ? colorOf(k) : PALETTE.steel }} /></div>
         </button>
       ))}
     </div>
@@ -804,7 +805,7 @@ export default function GlobalTracker() {
       `}</style>
       
       {conjunctions.length > 0 && (
-        <div className="fixed top-16 left-0 w-full overflow-hidden bg-red-500/20 text-red-200 text-[10px] font-mono tracking-widest border-b border-red-500/30 py-1.5 z-20 backdrop-blur pointer-events-none">
+        <div className="fixed top-16 left-0 w-full overflow-hidden bg-danger/20 text-ink text-[10px] font-mono tracking-widest border-b border-danger/30 py-1.5 z-20 backdrop-blur pointer-events-none">
           <div className="animate-[ticker_60s_linear_infinite] whitespace-nowrap">
             {conjunctions.concat(conjunctions).map((c, i) => (
               <span key={i} className="mx-8">
@@ -820,7 +821,7 @@ export default function GlobalTracker() {
       {showPanel && (
         <aside className="order-2 lg:order-1 space-y-6 lg:max-h-[82vh] lg:overflow-y-auto pr-1">
           <div className="flex items-center gap-2 text-xs font-mono">
-            <span className={`inline-block w-2 h-2 rounded-full ${status === "live" ? "bg-success" : status === "connecting" ? "bg-amber-400" : "bg-red-400"}`} />
+            <span className={`inline-block w-2 h-2 rounded-full ${status === "live" ? "bg-success" : status === "connecting" ? "bg-warning" : "bg-danger"}`} />
             <span className="text-ink-2">{status === "live" ? `${positions.length.toLocaleString()} live` : status}</span>
           </div>
 
@@ -1013,7 +1014,7 @@ export default function GlobalTracker() {
           {primary && (
             <button
               onClick={() => setViewMode(v => v === "ride" ? "orbit" : "ride")}
-              className={`flex items-center gap-2 px-5 py-2.5 border rounded-full text-[11px] font-mono uppercase tracking-widest transition-all shadow-xl backdrop-blur-md ${viewMode === "ride" ? "bg-cyan-500/20 border-cyan-400 text-cyan-300 shadow-cyan-500/20" : "bg-black/50 border-line-strong text-ink-2 hover:bg-white/10 hover:text-white hover:border-white/50"}`}
+              className={`flex items-center gap-2 px-5 py-2.5 border rounded-full text-[11px] font-mono uppercase tracking-widest transition-all shadow-xl backdrop-blur-md ${viewMode === "ride" ? "bg-accent/15 border-accent text-accent shadow-accent/20" : "bg-black/50 border-line-strong text-ink-2 hover:bg-white/10 hover:text-white hover:border-white/50"}`}
             >
               {viewMode === "ride" ? "Exit Ride Along" : "🛰 Ride Along"}
             </button>

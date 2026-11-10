@@ -8,6 +8,7 @@ import { Earth } from "@/components/three/Earth";
 import { EARTH_R } from "@/components/three/geo";
 import { placementFor } from "./heroGeometry";
 import { FpsTicker } from "@/components/three/FpsTicker";
+import { PALETTE } from "@/lib/palette";
 
 const CAMERA_Z = 5.2;
 const FOV = 38;
@@ -33,9 +34,9 @@ function Placement({ children }: { children: React.ReactNode }) {
 // Inclined orbits with a satellite riding each — the orbital geometry is part
 // of the scene (lit, depth-tested against the planet), not a flat overlay.
 const ORBITS = [
-  { radius: 1.32, tilt: [1.2, 0, 0.35], speed: 0.16, color: "#7df9ff", opacity: 0.32 },
-  { radius: 1.58, tilt: [1.45, 0, -0.5], speed: -0.1, color: "#5b8cff", opacity: 0.22 },
-  { radius: 1.95, tilt: [1.05, 0, 0.9], speed: 0.06, color: "#9fb4ff", opacity: 0.14 },
+  { radius: 1.32, tilt: [1.2, 0, 0.35], speed: 0.16, color: PALETTE.coral, opacity: 0.42 },
+  { radius: 1.58, tilt: [1.45, 0, -0.5], speed: -0.1, color: PALETTE.steel, opacity: 0.26 },
+  { radius: 1.95, tilt: [1.05, 0, 0.9], speed: 0.06, color: PALETTE.cream, opacity: 0.12 },
 ] as const;
 
 function Orbits({ animate }: { animate: boolean }) {

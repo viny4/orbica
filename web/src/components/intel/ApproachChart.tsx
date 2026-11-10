@@ -10,7 +10,7 @@ import { HoverTips } from "./HoverTips";
 const Y_MAX = 16; // km/s; a head-on pass in low orbit tops out near 15.2
 const Y_TICKS = [0, 4, 8, 12, 16];
 
-export const PASS_DOT = { close: "bg-accent", other: "bg-[#6b7aa3]" } as const;
+export const PASS_DOT = { close: "bg-accent", other: "bg-[#7d8a99]" } as const;
 
 const BANDS = [
   { name: "Near head-on", mid: (HEAD_ON_KMS + Y_MAX) / 2 },

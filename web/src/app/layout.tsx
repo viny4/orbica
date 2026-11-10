@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
-import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
+import { Sora, DM_Mono } from "next/font/google";
 import "./globals.css";
 import GlobalSearch from "@/components/GlobalSearch";
 import MobileNav from "@/components/MobileNav";
@@ -12,10 +12,11 @@ import { OrbicaMark } from "@/components/OrbicaMark";
 import AnalyticsTracker from "@/components/track/AnalyticsTracker";
 import { JsonLd, websiteSchema } from "@/components/JsonLd";
 
-// Display + body: Space Grotesk (geometric, space-themed). Telemetry: JetBrains Mono.
-// Both are variable fonts, self-hosted by next/font (no third-party request).
-const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], variable: "--font-space-grotesk", display: "swap" });
-const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains-mono", display: "swap" });
+// Display + body: Sora — a wide, geometric sans that stays readable at body
+// sizes and soft at display sizes. Telemetry and labels: DM Mono.
+// Both are self-hosted by next/font (no third-party request).
+const sora = Sora({ subsets: ["latin"], variable: "--font-sora", display: "swap" });
+const dmMono = DM_Mono({ subsets: ["latin"], weight: ["300", "400", "500"], variable: "--font-dm-mono", display: "swap" });
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://orbica.space"),
@@ -40,7 +41,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#03050a",
+  themeColor: "#0d1722",
   colorScheme: "dark",
   width: "device-width",
   initialScale: 1,
@@ -52,7 +53,7 @@ const JS_FLAG = "document.documentElement.classList.add('js')";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${spaceGrotesk.variable} ${jetbrainsMono.variable}`}>
+    <html lang="en" className={`${sora.variable} ${dmMono.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: JS_FLAG }} />
       </head>

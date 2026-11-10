@@ -6,6 +6,7 @@ import { useMemo, useState, Suspense } from "react";
 import * as THREE from "three";
 import { deriveConfig, type RocketSpec, type RocketConfig } from "./rocketConfig";
 import { useInView } from "@/components/three/useInView";
+import { PALETTE } from "@/lib/palette";
 
 export type { RocketSpec };
 
@@ -105,7 +106,7 @@ function Booster({ cfg, a, highlight }: { cfg: RocketConfig; a: number; highligh
   const bh = isCore ? cfg.height * 0.7 : cfg.height * (isStrap ? 0.45 : 0.55);
   const br = isCore ? r * 0.85 : r * (isStrap ? 0.42 : 0.34);
   const dist = r + br * 0.92;
-  const color = highlight ? "#7df9ff" : isStrap ? cfg.palette.booster : cfg.palette.booster;
+  const color = highlight ? PALETTE.coral : isStrap ? cfg.palette.booster : cfg.palette.booster;
   return (
     <group position={[Math.cos(a) * dist, bh / 2, Math.sin(a) * dist]}>
       <mesh>
@@ -154,7 +155,7 @@ function Rocket({ cfg, highlightStage }: { cfg: RocketConfig; highlightStage: nu
           <mesh key={s.idx} position={[0, s.y, 0]} castShadow>
             <cylinderGeometry args={[s.r, s.r * 1.02, s.h, 48]} />
             <meshStandardMaterial
-              color={active ? "#7df9ff" : s.color}
+              color={active ? PALETTE.coral : s.color}
               metalness={0.22}
               roughness={0.55}
               emissive={active ? "#1e6b73" : "#000"}
@@ -189,7 +190,7 @@ export default function RocketViewer3D({ spec }: { spec: RocketSpec }) {
   return (
     <div
       ref={ref}
-      className="relative w-full aspect-square overflow-hidden border border-line bg-gradient-to-b from-[#0a1020] to-[#04060d]"
+      className="relative w-full aspect-square overflow-hidden border border-line bg-gradient-to-b from-surface-2 to-void"
     >
       {/* WebGL only initialises once scrolled into view, and the render loop
           stops whenever the viewer is off-screen — no GPU work in the background. */}
@@ -204,7 +205,7 @@ export default function RocketViewer3D({ spec }: { spec: RocketSpec }) {
           // off-screen.
           frameloop={inView ? "always" : "never"}
         >
-          <color attach="background" args={["#05070f"]} />
+          <color attach="background" args={[PALETTE.void]} />
           <ambientLight intensity={0.7} />
           <directionalLight position={[10, 16, 10]} intensity={1.7} color="#fff8f0" castShadow />
           <directionalLight position={[-8, 4, -6]} intensity={0.4} color="#c2cad6" />

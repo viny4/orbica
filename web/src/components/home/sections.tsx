@@ -83,7 +83,7 @@ export async function UpcomingSection() {
   return (
     <div className="grid gap-px border border-line bg-line lg:grid-cols-[1.35fr_1fr]">
       <Link href={`/launches/${next.id}`} className="tile group reveal relative overflow-hidden p-6 sm:p-10">
-        <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(125,249,255,0.12),transparent_65%)]" />
+        <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(255,104,91,0.12),transparent_65%)]" />
         <div className="flex items-center gap-2.5">
           <StatusDot tone="accent" pulse />
           <span className="font-mono text-[10px] uppercase tracking-[0.28em] text-accent">Next launch</span>
@@ -288,7 +288,7 @@ export async function AnomaliesSection() {
       <SectionTitle eyebrow="Mission critical" title="Recent anomalies" tone="danger" action={{ href: "/failures", label: "Failure archive" }} />
       <div className="grid gap-px border border-danger/15 bg-danger/10 md:grid-cols-3">
         {items.map((l, i) => (
-          <Link key={l.id} href={`/launches/${l.id}`} className="group reveal block bg-surface p-6 transition-colors hover:bg-[#140a0d]" style={{ ["--i" as string]: i }}>
+          <Link key={l.id} href={`/launches/${l.id}`} className="group reveal block bg-surface p-6 transition-colors hover:bg-[#2a1e28]" style={{ ["--i" as string]: i }}>
             <div className="flex items-center justify-between gap-3">
               <span className="border border-danger/30 bg-danger/10 px-2 py-1"><Outcome outcome={l.outcome} /></span>
               <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-4">{l.launch_year ?? ""}</span>

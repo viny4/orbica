@@ -35,11 +35,11 @@ export default function Home() {
         <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-void to-transparent" />
 
         <div className="shell relative z-10 flex h-full flex-col justify-start pt-28 md:justify-center md:pt-0">
-          <div className="max-w-3xl">
+          <div className="max-w-4xl">
             <p className="eyebrow rise" style={{ ["--i" as string]: 0 }}>
               Orbital record system · est. 1957
             </p>
-            <h1 id="hero-title" className="mt-6 text-display font-extralight uppercase tracking-tighter">
+            <h1 id="hero-title" className="mt-6 text-display font-light uppercase tracking-tighter">
               {/* No entrance animation on the headline: it's the LCP element,
                   and fading it in from transparent delays when the page counts
                   as painted. The supporting copy around it still rises in. */}

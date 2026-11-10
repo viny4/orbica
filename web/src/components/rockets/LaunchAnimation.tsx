@@ -331,7 +331,7 @@ export default function LaunchAnimation({ spec }: { spec: RocketSpec }) {
   };
 
   return (
-    <div ref={ref} className="relative w-full aspect-[4/3] overflow-hidden border border-line bg-[#05070f]">
+    <div ref={ref} className="relative w-full aspect-[4/3] overflow-hidden border border-line bg-void">
       {armed ? (
         <Canvas camera={{ position: [8, 3, 16], fov: 45 }} dpr={[1, 2]} frameloop={inView ? "always" : "never"}>
           <Suspense fallback={<Html center>Loading…</Html>}>

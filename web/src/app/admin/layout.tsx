@@ -4,7 +4,7 @@ import { Activity, BarChart2, Globe, LayoutDashboard, Rocket, Settings } from 'l
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-[#03050a] text-white flex">
+    <div className="min-h-screen bg-void text-white flex">
       {/* Sidebar */}
       <aside className="w-64 border-r border-white/10 p-6 flex flex-col h-screen sticky top-0 bg-black/50 backdrop-blur-xl">
         <div className="mb-12">
@@ -36,7 +36,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="pt-6 border-t border-white/10">
           <Link 
             href="/api/auth/logout" 
-            className="flex items-center gap-3 px-4 py-3 text-white/60 hover:text-red-400 hover:bg-red-400/10 rounded transition-colors"
+            className="flex items-center gap-3 px-4 py-3 text-white/60 hover:text-danger hover:bg-danger/10 rounded transition-colors"
           >
             <span className="text-sm font-medium">Sign Out</span>
           </Link>

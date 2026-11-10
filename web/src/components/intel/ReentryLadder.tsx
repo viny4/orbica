@@ -14,7 +14,7 @@ const FLOOR_KM = 100;
 export const REENTRY_DOT: Record<Reentry["status"], string> = {
   imminent: "bg-danger",
   decaying: "bg-warning",
-  low: "bg-[#6b7aa3]",
+  low: "bg-[#7d8a99]",
 };
 
 const ROW_TINT: Record<Reentry["status"], string> = {

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useInView } from "@/components/three/useInView";
 import { useNow } from "@/hooks/useNow";
 import type { GeoPos } from "@/components/three/geo";
+import { PALETTE } from "@/lib/palette";
 
 type Geo = typeof import("@/components/three/geo");
 
@@ -57,20 +58,20 @@ export default function IssMini({ line1, line2 }: { line1: string; line2: string
   return (
     <div ref={ref}>
       <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="ISS ground track for the next orbit">
-        <rect width={W} height={H} fill="rgb(7 11 22 / 0.6)" />
+        <rect width={W} height={H} fill="rgb(8 17 27 / 0.6)" />
         {[-60, -30, 0, 30, 60].map((lat) => (
-          <line key={lat} x1="0" x2={W} y1={y(lat)} y2={y(lat)} stroke="rgb(148 170 220 / 0.09)" strokeDasharray={lat === 0 ? undefined : "2 4"} />
+          <line key={lat} x1="0" x2={W} y1={y(lat)} y2={y(lat)} stroke="rgb(244 237 224 / 0.08)" strokeDasharray={lat === 0 ? undefined : "2 4"} />
         ))}
         {[-120, -60, 0, 60, 120].map((lng) => (
-          <line key={lng} y1="0" y2={H} x1={x(lng)} x2={x(lng)} stroke="rgb(148 170 220 / 0.09)" strokeDasharray={lng === 0 ? undefined : "2 4"} />
+          <line key={lng} y1="0" y2={H} x1={x(lng)} x2={x(lng)} stroke="rgb(244 237 224 / 0.08)" strokeDasharray={lng === 0 ? undefined : "2 4"} />
         ))}
         {segments.map((pts, i) => (
-          <polyline key={i} points={pts} fill="none" stroke="#34d399" strokeOpacity="0.55" strokeWidth="1.2" strokeDasharray="3 3" />
+          <polyline key={i} points={pts} fill="none" stroke={PALETTE.coral} strokeOpacity="0.5" strokeWidth="1.2" strokeDasharray="3 3" />
         ))}
         {pos && (
           <g transform={`translate(${x(pos.lng)} ${y(pos.lat)})`}>
-            <circle r="9" fill="#7df9ff" opacity="0.15" />
-            <circle r="3.5" fill="#7df9ff" />
+            <circle r="9" fill={PALETTE.coral} opacity="0.15" />
+            <circle r="3.5" fill={PALETTE.coral} />
           </g>
         )}
       </svg>

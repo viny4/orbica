@@ -8,6 +8,7 @@ import { Earth } from "@/components/three/Earth";
 import { latLngAltToVec3, orbitPath, propagateTLE, type GeoPos } from "@/components/three/geo";
 import { useInView } from "@/components/three/useInView";
 import { Footprint } from "@/components/three/Footprint";
+import { PALETTE } from "@/lib/palette";
 
 interface Props {
   name: string;
@@ -39,11 +40,11 @@ function SatelliteMarker({ line1, line2, onPos }: Props & { onPos: (p: GeoPos) =
     <>
       <mesh ref={ref}>
         <sphereGeometry args={[0.035, 16, 16]} />
-        <meshBasicMaterial color="#7df9ff" />
+        <meshBasicMaterial color={PALETTE.coral} />
       </mesh>
       <mesh ref={glow}>
         <sphereGeometry args={[0.07, 16, 16]} />
-        <meshBasicMaterial color="#7df9ff" transparent opacity={0.25} />
+        <meshBasicMaterial color={PALETTE.coral} transparent opacity={0.25} />
       </mesh>
     </>
   );
@@ -52,7 +53,7 @@ function SatelliteMarker({ line1, line2, onPos }: Props & { onPos: (p: GeoPos) =
 function OrbitLine({ line1, line2 }: { line1: string; line2: string }) {
   const pts = useMemo(() => orbitPath(line1, line2, 200), [line1, line2]);
   if (pts.length < 2) return null;
-  return <Line points={pts} color="#5b8cff" lineWidth={1.5} transparent opacity={0.7} />;
+  return <Line points={pts} color={PALETTE.steel} lineWidth={1.5} transparent opacity={0.7} />;
 }
 
 export default function OrbitViewer3D({ name, line1, line2 }: Props) {
@@ -78,7 +79,7 @@ export default function OrbitViewer3D({ name, line1, line2 }: Props) {
                 lat={pos.lat}
                 lng={pos.lng}
                 altKm={pos.altKm}
-                color="#7df9ff"
+                color={PALETTE.coral}
               />
             )}
           </Suspense>

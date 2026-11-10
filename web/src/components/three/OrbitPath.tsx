@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { Line } from "@react-three/drei";
 import { orbitPathWithShadow } from "./geo";
+import { PALETTE } from "@/lib/palette";
 
 // Full orbital ellipse for the tracked satellite, split into the sunlit arc
 // (bright) and the eclipse arc (dim red), so you can see where the spacecraft
@@ -11,7 +12,7 @@ export function OrbitPath({
   line1,
   line2,
   when,
-  color = "#7df9ff",
+  color = PALETTE.coral,
   shadowColor = "#ff5c7a",
   samples = 360,
 }: {

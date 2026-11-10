@@ -19,6 +19,7 @@ import {
   useSpacecraftMaterials,
   type SpacecraftMaterials,
 } from "@/components/three/spacecraftParts";
+import { PALETTE } from "@/lib/palette";
 
 export interface SatModelSpec {
   purpose?: string | null;
@@ -931,7 +932,7 @@ export default function SatelliteModel3D({ spec }: { spec: SatModelSpec }) {
   return (
     <div
       ref={ref}
-      className="relative w-full aspect-square overflow-hidden border border-line bg-gradient-to-b from-[#0a1020] to-[#04060d]"
+      className="relative w-full aspect-square overflow-hidden border border-line bg-gradient-to-b from-surface-2 to-void"
     >
       {armed ? (
         <Canvas
@@ -941,7 +942,7 @@ export default function SatelliteModel3D({ spec }: { spec: SatModelSpec }) {
           frameloop={inView ? "always" : "never"}
           gl={{ antialias: true, toneMappingExposure: 1.25 }}
         >
-          <color attach="background" args={["#05070f"]} />
+          <color attach="background" args={[PALETTE.void]} />
           <Suspense fallback={<Html center>Loading…</Html>}>{isISS ? <IssScene /> : <SatelliteScene spec={spec} />}</Suspense>
         </Canvas>
       ) : (
