@@ -49,6 +49,7 @@ def compute() -> int:
     sats = latest_tles()
     log.info("screening %d objects for decay", len(sats))
     rows = []
+    history = []  # imminent/decaying rows for reentry_predictions
     for s in sats:
         try:
             sat = Satrec.twoline2rv(s["l1"], s["l2"])
@@ -64,6 +65,14 @@ def compute() -> int:
         if status is None:
             continue
         rows.append((s["id"], s["name"], round(perigee, 2), round(apogee, 2), status, est))
+        if status in ("imminent", "decaying"):
+            # TLE epoch as a UTC timestamp, so a prediction can later be judged
+            # against how old its input was.
+            epoch = (sat.jdsatepoch - 2440587.5 + sat.jdsatepochF) * 86400.0
+            # est_days is "days from the TLE epoch" (it comes from that TLE's
+            # perigee), so the predicted fall is anchored there, not at NOW():
+            # an object whose last TLE is a week old may already be down.
+            history.append((s["id"], round(perigee, 2), round(apogee, 2), status, est, epoch, epoch, est))
 
     with cursor() as cur:
         cur.execute("TRUNCATE reentries")
@@ -71,6 +80,24 @@ def compute() -> int:
             "INSERT INTO reentries (satellite_id, name, perigee_km, apogee_km, status, est_days, computed_at) "
             "VALUES (%s,%s,%s,%s,%s,%s, NOW()) ON CONFLICT (satellite_id) DO NOTHING",
             rows,
+        )
+        # History for the accuracy score: one row per object per UTC day, never
+        # truncated. A later run the same day replaces that day's row.
+        cur.executemany(
+            """
+            INSERT INTO reentry_predictions
+                (satellite_id, predicted_on, perigee_km, apogee_km, status, est_days,
+                 tle_epoch, predicted_decay_at, computed_at)
+            VALUES (%s, (NOW() AT TIME ZONE 'UTC')::date, %s, %s, %s, %s,
+                    to_timestamp(%s), to_timestamp(%s) + make_interval(secs => %s * 86400), NOW())
+            ON CONFLICT (satellite_id, predicted_on) DO UPDATE SET
+                perigee_km = EXCLUDED.perigee_km, apogee_km = EXCLUDED.apogee_km,
+                status = EXCLUDED.status, est_days = EXCLUDED.est_days,
+                tle_epoch = EXCLUDED.tle_epoch,
+                predicted_decay_at = EXCLUDED.predicted_decay_at,
+                computed_at = EXCLUDED.computed_at
+            """,
+            history,
         )
         # surface the imminent ones as events
         cur.execute("DELETE FROM space_events WHERE kind = 'reentry'")
@@ -82,8 +109,8 @@ def compute() -> int:
             FROM reentries WHERE status = 'imminent'
             ON CONFLICT DO NOTHING
         """)
-    log.info("reentry watch: %d decaying objects (%d imminent)",
-             len(rows), sum(1 for r in rows if r[4] == "imminent"))
+    log.info("reentry watch: %d decaying objects (%d imminent), %d predictions recorded",
+             len(rows), sum(1 for r in rows if r[4] == "imminent"), len(history))
     return len(rows)
 
 
