@@ -51,3 +51,15 @@ def test_send_is_a_no_op_without_credentials(monkeypatch):
     monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
     assert telegram.configured() is False
     assert telegram.send("hello") is False
+
+
+def test_bot_token_is_redacted_from_httpx_request_logs(caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="httpx")
+    logging.getLogger("httpx").info(
+        'HTTP Request: %s %s "%s"', "POST",
+        "https://api.telegram.org/bot123456:AAEsecret-token_x/sendMessage", "HTTP/1.1 200 OK",
+    )
+    assert "AAEsecret" not in caplog.text
+    assert "/bot<redacted>/sendMessage" in caplog.text

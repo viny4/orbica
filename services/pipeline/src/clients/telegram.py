@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 
 import httpx
 
@@ -19,6 +20,24 @@ log = logging.getLogger("telegram")
 
 API = "https://api.telegram.org"
 MAX_MESSAGE_CHARS = 4096  # Telegram's limit for one message
+
+# The bot token is part of every request URL, and httpx logs each request URL
+# at INFO ("HTTP Request: POST https://api.telegram.org/bot<token>/..."). This
+# filter blanks the token in those lines for every logger that passes through
+# the "httpx" logger.
+_TOKEN_IN_URL = re.compile(r"/bot\d+:[A-Za-z0-9_-]+")
+
+
+class _RedactBotToken(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        if "/bot" in msg:
+            record.msg = _TOKEN_IN_URL.sub("/bot<redacted>", msg)
+            record.args = None
+        return True
+
+
+logging.getLogger("httpx").addFilter(_RedactBotToken())
 
 
 def configured() -> bool:
