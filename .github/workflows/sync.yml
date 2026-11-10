@@ -21,6 +21,10 @@ jobs:
     # runner (and the concurrency lock) for GitHub's 6-hour default.
     timeout-minutes: 45
     steps:
+      # The alert step reads the sync_logs rows written after this moment.
+      - name: Record start time
+        run: echo "SYNC_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
       - name: Checkout Code
         uses: actions/checkout@v7
 
@@ -55,3 +59,24 @@ jobs:
         working-directory: services/intel
         run: |
           python -m src.run
+
+      # Message @orbica_alerts_bot when any job failed, data-health found a
+      # problem, or the workflow itself broke; a short note on recovery. Quiet
+      # otherwise. Runs even after failures and timeouts. If the script itself
+      # can't run (e.g. dependencies failed to install), curl sends a fallback.
+      - name: Alert on Telegram
+        if: ${{ always() }}
+        env:
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        working-directory: services/pipeline
+        run: |
+          python -m src.sync.alert || {
+            [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ] && \
+            curl -sS -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+              --data-urlencode "text=🔴 Orbica sync: the alert script itself failed. ${RUN_URL}"
+          } || true
