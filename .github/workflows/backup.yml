@@ -4,7 +4,6 @@ name: Database Backup
 #
 # What is NOT in the dump's data:
 #   - tle_snapshots: orbital elements, re-downloaded from CelesTrak every sync.
-#   - spatial_ref_sys: PostGIS's built-in reference table.
 # Everything that can't be rebuilt from a source (reentry_predictions,
 # analytics_events, sync_logs) is included.
 #
@@ -43,7 +42,6 @@ jobs:
             --format=custom --compress=9 --no-owner --no-privileges \
             --schema=public \
             --exclude-table-data=tle_snapshots \
-            --exclude-table-data=spatial_ref_sys \
             --file=orbica.dump
 
       # A dump that "succeeds" but is nearly empty (wrong database, permissions)
