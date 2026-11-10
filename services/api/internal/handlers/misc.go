@@ -133,29 +133,70 @@ func (h *Handlers) Search(c *fiber.Ctx) error {
 	if len(q) < 2 {
 		return fail(c, fiber.StatusBadRequest, "q must be at least 2 chars")
 	}
-	// Match names first, but also descriptions/COSPAR so nicknames (e.g.
-	// "Mangalyaan" → Mars Orbiter Mission) and designators resolve. Exact-name
-	// hits rank above description hits.
+	// Same query as the api_search RPC (data/schemas/15_api_rpc.sql) — keep the
+	// two in sync. Matches names, COSPAR IDs and descriptions (so nicknames like
+	// "Mangalyaan" resolve), plus a bare NORAD number ("44266"), names with
+	// spaces/hyphens swapped ("starlink 54") and multi-word queries where every
+	// word hits a name, operator, constellation, COSPAR or NORAD.
 	return h.queryJSON(c, "[]", `
-        SELECT json_agg(json_build_object('kind', kind, 'slug', slug, 'name', name))
-        FROM (
-            SELECT kind, slug, name, rank FROM (
-                SELECT 'rocket' AS kind, slug, name, 0 AS rank
-                  FROM rocket_vehicles WHERE name ILIKE '%'||$1||'%'
-                UNION ALL
-                SELECT 'agency' AS kind, slug, name, 0 AS rank
-                  FROM agencies WHERE name ILIKE '%'||$1||'%'
-                UNION ALL
-                SELECT 'satellite' AS kind, slug, name,
-                       CASE WHEN name ILIKE '%'||$1||'%' THEN 0 ELSE 1 END AS rank
-                  FROM satellites
-                  WHERE name ILIKE '%'||$1||'%'
-                     OR cospar_id ILIKE '%'||$1||'%'
-                     OR (description IS NOT NULL AND description ILIKE '%'||$1||'%')
-            ) u
-            ORDER BY rank, name
-            LIMIT 50
-        ) ranked`, q)
+  WITH q AS (
+    SELECT btrim($1) AS raw,
+           lower(regexp_replace(btrim($1), '[\s_-]+', '', 'g')) AS squashed,
+           ARRAY(SELECT t FROM regexp_split_to_table(lower(btrim($1)), '\s+') t WHERE t <> '') AS tokens
+  ), n AS (
+    -- A query that is only a number is a NORAD catalogue ID. Inside a phrase
+    -- ("starlink 54") a number is just another word.
+    SELECT CASE WHEN (SELECT raw FROM q) ~ '^\d{1,9}$' THEN (SELECT raw FROM q)::int END AS norad
+  )
+  SELECT COALESCE((SELECT json_agg(json_build_object('kind', kind, 'slug', slug, 'name', name))
+		FROM (
+			SELECT kind, slug, name, rank FROM (
+				SELECT 'rocket' AS kind, slug, name,
+				       CASE WHEN name ILIKE q.raw||'%' THEN -1 ELSE 0 END AS rank
+				  FROM rocket_vehicles, q WHERE name ILIKE '%'||q.raw||'%'
+				UNION ALL
+				SELECT 'agency' AS kind, slug, name,
+				       CASE WHEN name ILIKE q.raw||'%' THEN -1 ELSE 0 END AS rank
+				  FROM agencies, q WHERE name ILIKE '%'||q.raw||'%'
+				UNION ALL
+				SELECT 'satellite' AS kind, s.slug, s.name,
+				       CASE WHEN s.norad_id = n.norad                   THEN -2
+				            WHEN s.name ILIKE q.raw||'%'                THEN -1
+				            WHEN s.name ILIKE '%'||q.raw||'%'           THEN 0
+				            WHEN lower(regexp_replace(s.name, '[\s_-]+', '', 'g')) LIKE '%'||q.squashed||'%'
+				              OR s.cospar_id ILIKE '%'||q.raw||'%'      THEN 1
+				            WHEN cardinality(q.tokens) > 1
+				              AND s.description IS NOT NULL
+				              AND s.description ILIKE '%'||q.raw||'%'   THEN 3
+				            WHEN cardinality(q.tokens) > 1              THEN 2
+				            ELSE 3 END AS rank
+				  FROM satellites s, q, n
+				  WHERE s.name ILIKE '%'||q.raw||'%'
+				     OR s.cospar_id ILIKE '%'||q.raw||'%'
+				     OR (s.description IS NOT NULL AND s.description ILIKE '%'||q.raw||'%')
+				     OR s.norad_id = n.norad
+				     -- Spaces, hyphens and underscores are interchangeable:
+				     -- "starlink 54" finds STARLINK-54.
+				     OR (length(q.squashed) >= 2
+				         AND lower(regexp_replace(s.name, '[\s_-]+', '', 'g')) LIKE '%'||q.squashed||'%')
+				     -- Several words: each must hit a name, operator,
+				     -- constellation, COSPAR or NORAD ("spacex starlink 54").
+				     OR (cardinality(q.tokens) > 1 AND NOT EXISTS (
+				           SELECT 1 FROM unnest(q.tokens) t
+				            -- COALESCE: a NULL operator/constellation is a miss,
+				            -- not an unknown that NOT EXISTS would count as a hit.
+				            WHERE NOT COALESCE(s.name ILIKE '%'||t||'%'
+				                    OR s.operator_name ILIKE '%'||t||'%'
+				                    OR s.constellation ILIKE '%'||t||'%'
+				                    OR s.cospar_id ILIKE '%'||t||'%'
+				                    OR s.norad_id::text = t, false)))
+			) u
+			-- Within a rank, shorter names first: the closest match to what was
+			-- typed ("starlink 54" -> STARLINK-54 before STARLINK-1054).
+			ORDER BY rank, length(name), name
+			LIMIT 50
+		) ranked), '[]'::json)
+`, q)
 }
 
 // StatsOverview returns headline totals for the landing page.
