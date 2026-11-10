@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
+import { rpcEnabled, sendTrackEvent } from '@/lib/rpc';
 
 declare global {
   interface Window {
@@ -28,9 +29,11 @@ interface AnalyticsPayload {
   screen_resolution: string;
 }
 
-// Analytics ingest endpoint. Set NEXT_PUBLIC_ANALYTICS_URL to the deployed API
-// (e.g. https://orbica-api.onrender.com) so events are baked into the build.
-// In dev only, fall back to the local service. In production we NEVER fall back
+// Analytics ingest. When Supabase is configured (production), events go to the
+// api_track_event RPC. Otherwise they post to NEXT_PUBLIC_ANALYTICS_URL, the Go
+// API's /track (its Render deployment is suspended, which is why production
+// recorded nothing from 2026-10-29 until the RPC). In dev only, fall back to
+// the local service. In production we NEVER fall back
 // to localhost — otherwise a build missing the env var would make visitors'
 // browsers try to reach their own device (triggering a scary local-network
 // permission prompt); instead we just skip tracking.
@@ -78,7 +81,8 @@ export function useAnalytics() {
   const trackEvent = useCallback(
     async (eventType: OrbicaEvent, payload?: any) => {
       if (typeof window === 'undefined') return;
-      if (!ANALYTICS_URL) return; // no endpoint configured — skip (never hit localhost in prod)
+      const viaRpc = rpcEnabled();
+      if (!viaRpc && !ANALYTICS_URL) return; // no endpoint configured — skip (never hit localhost in prod)
 
       try {
         const { sessionId, anonId } = getSessionIds();
@@ -104,13 +108,16 @@ export function useAnalytics() {
           screen_resolution: `${window.screen.width}x${window.screen.height}`,
         };
 
-        // Send to Go Analytics Service (fire-and-forget; never block the UI).
-        await fetch(`${ANALYTICS_URL}/track`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(eventData),
-          keepalive: true,
-        }).catch(() => {
+        // Fire-and-forget; never block the UI.
+        const sent = viaRpc
+          ? sendTrackEvent({ ...eventData })
+          : fetch(`${ANALYTICS_URL}/track`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(eventData),
+              keepalive: true,
+            });
+        await sent.catch(() => {
           // Swallow network errors — analytics must never surface to users.
         });
       } catch {
