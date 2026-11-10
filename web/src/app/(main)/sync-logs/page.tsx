@@ -81,13 +81,16 @@ export default function SyncLogsPage() {
     return "border-line text-ink-3";
   };
 
-  const renderItemList = (title: string, items: string[], type: "added" | "updated") => {
+  // Long lists are stored capped (first 100 names) with the real length in
+  // `<key>_total`; show the true count and say when the list is a sample.
+  const renderItemList = (title: string, items: string[], type: "added" | "updated", total?: number) => {
     if (!items || items.length === 0) return null;
     const titleColor = type === "added" ? "text-success/80" : "text-accent-blue";
+    const count = total ?? items.length;
     return (
       <div className="mt-4">
         <h4 className={`text-[10px] uppercase tracking-widest ${titleColor} font-semibold mb-2`}>
-          {title} ({items.length})
+          {title} ({count.toLocaleString()}){count > items.length && ` · first ${items.length} shown`}
         </h4>
         <div className="max-h-40 overflow-y-auto bg-black/60 border border-line p-2.5 rounded divide-y divide-line space-y-1 font-sans text-xs">
           {items.map((item, index) => (
@@ -316,8 +319,8 @@ export default function SyncLogsPage() {
                   </div>
 
                   {/* Added/Updated Items Lists for Flat Structure (e.g. news, tle-*) */}
-                  {renderItemList("Added Records", detailsList.added_items, "added")}
-                  {renderItemList("Updated Records", detailsList.updated_items, "updated")}
+                  {renderItemList("Added Records", detailsList.added_items, "added", detailsList.added_items_total)}
+                  {renderItemList("Updated Records", detailsList.updated_items, "updated", detailsList.updated_items_total)}
 
                   {/* Launches detailed statistics & Nested Lists */}
                   {log.job_name === "launches" && detailsList.agencies && (
@@ -350,8 +353,8 @@ export default function SyncLogsPage() {
                           const titleUpdated = `Updated ${k.replace('_', ' ')}`;
                           return (
                             <div key={`lists-${k}`}>
-                              {renderItemList(titleAdded, val.details.added_items, "added")}
-                              {renderItemList(titleUpdated, val.details.updated_items, "updated")}
+                              {renderItemList(titleAdded, val.details.added_items, "added", val.details.added_items_total)}
+                              {renderItemList(titleUpdated, val.details.updated_items, "updated", val.details.updated_items_total)}
                             </div>
                           );
                         })}

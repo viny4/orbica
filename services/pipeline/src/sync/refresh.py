@@ -30,9 +30,31 @@ logging.basicConfig(
 log = logging.getLogger("sync")
 
 
+MAX_LOGGED_ITEMS = 100
+
+
+def _cap_item_lists(details: dict) -> dict:
+    """Keep the first MAX_LOGGED_ITEMS of each list and record the real length.
+
+    The TLE steps used to log every satellite they touched (~16k names, ~70 KB
+    per tle-active row), which made sync_logs the largest table in the
+    database. The /sync-logs page only needs a sample plus the true count.
+    """
+    capped = dict(details)
+    for key, val in details.items():
+        if isinstance(val, list) and len(val) > MAX_LOGGED_ITEMS:
+            capped[key] = val[:MAX_LOGGED_ITEMS]
+            capped[f"{key}_total"] = len(val)
+        elif isinstance(val, dict):
+            # The launches step nests per-entity stats (launches, rockets, ...).
+            capped[key] = _cap_item_lists(val)
+    return capped
+
+
 def log_sync(job_name: str, status: str, records_added: int = 0, records_updated: int = 0, details: dict | None = None) -> None:
     import json
     from src.db.pool import cursor
+    details = _cap_item_lists(details or {})
     try:
         with cursor() as cur:
             cur.execute(
