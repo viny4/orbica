@@ -1,11 +1,17 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { WebGLGuard } from "@/components/three/WebGLGuard";
 import { useInView } from "@/components/three/useInView";
 
-const Hero3D = dynamic(() => import("./Hero3D"), { ssr: false });
+type Hero3DProps = { inView: boolean; reducedMotion: boolean; onReady: () => void };
+
+// Hero3D is loaded with a plain import() once `mount` flips, not next/dynamic.
+// On Cloudflare (next-on-pages) a `dynamic(..., { ssr: false })` here compiles
+// to a reference to a lazy chunk the edge bundle never defines
+// ("async__chunk_N is not defined"), so every server render of the homepage
+// threw and answered HTTP 500 from 2026-10-14 until this fix. Browsers hid it
+// by rebuilding the page client-side; crawlers and the uptime check did not.
 
 // The hero backdrop, in two layers that occupy the same pixels:
 //  1. A CSS planet "poster" (gradients + rings, positioned by the --p-* vars
@@ -19,6 +25,16 @@ export default function HeroScene() {
   const [mount, setMount] = useState(false);
   const [ready, setReady] = useState(false);
   const [reduced, setReduced] = useState(false);
+  const [Hero3D, setHero3D] = useState<ComponentType<Hero3DProps> | null>(null);
+
+  useEffect(() => {
+    if (!mount || Hero3D) return;
+    let alive = true;
+    import("./Hero3D").then((m) => alive && setHero3D(() => m.default));
+    return () => {
+      alive = false;
+    };
+  }, [mount, Hero3D]);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -59,7 +75,7 @@ export default function HeroScene() {
       </div>
 
       {/* Layer 2: WebGL Earth */}
-      {mount && (
+      {mount && Hero3D && (
         <div className={`absolute inset-0 transition-opacity duration-1000 ${ready ? "opacity-100" : "opacity-0"}`}>
           <WebGLGuard fallback={null}>
             <Hero3D inView={inView} reducedMotion={reduced} onReady={() => setReady(true)} />
