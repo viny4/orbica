@@ -4,7 +4,10 @@ import { test, expect } from "@playwright/test";
 // its main heading. Catches build/route/SSR regressions across the whole app.
 test.describe("core pages", () => {
   test("homepage shows the cinematic hero + stats", async ({ page }) => {
-    await page.goto("/");
+    // Check the status too: from 2026-10-14 the homepage answered 500 while
+    // browsers silently rebuilt it client-side, so the content checks passed.
+    const res = await page.goto("/");
+    expect(res?.status(), "/ should not error").toBeLessThan(400);
     await expect(page).toHaveTitle(/Orbica/i);
     await expect(page.getByRole("heading", { level: 1 })).toContainText(/Every Rocket/i);
     await expect(page.getByText(/Satellites & objects/i).first()).toBeVisible();
