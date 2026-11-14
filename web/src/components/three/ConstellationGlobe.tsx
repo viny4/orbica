@@ -1,7 +1,7 @@
 "use client";
 
 import { Canvas, useFrame } from "@react-three/fiber";
-import { OrbitControls, Stars, Html, Line } from "@react-three/drei";
+import { Stars, Html, Line } from "@react-three/drei";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { Earth } from "./Earth";
@@ -14,6 +14,7 @@ import { Footprint } from "./Footprint";
 import { apiFetch } from "@/lib/clientApi";
 import { decodeLivePositions, type LivePos } from "@/lib/livePositions";
 import { PALETTE } from "@/lib/palette";
+import { GlobeControls } from "@/components/three/GlobeControls";
 
 
 interface SatelliteMeta {
@@ -352,7 +353,7 @@ export default function ConstellationGlobe({ satellites, constellationName }: Co
               />
             )}
           </Suspense>
-          <OrbitControls enablePan={false} minDistance={3.2} maxDistance={12} autoRotate={positions.length === 0} autoRotateSpeed={0.2} />
+          <GlobeControls minDistance={2.5} maxDistance={12} autoRotate={positions.length === 0} autoRotateSpeed={0.2} />
         </Canvas>
       )}
 

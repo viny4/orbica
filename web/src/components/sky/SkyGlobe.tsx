@@ -8,7 +8,7 @@
 // Cloudflare that broke the homepage's server render).
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Line, OrbitControls } from "@react-three/drei";
+import { Line } from "@react-three/drei";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { SatRec } from "satellite.js";
@@ -16,6 +16,7 @@ import { Earth } from "@/components/three/Earth";
 import { latLngAltToVec3, sunDirection, type Vec3 } from "@/components/three/geo";
 import { PALETTE } from "@/lib/palette";
 import { subPoint, swathEdges, trackAround, bearing, destination, type Pass, type Place } from "@/lib/sky/passes";
+import { GlobeControls } from "@/components/three/GlobeControls";
 
 const LIFT_KM = 6; // draw surface lines just above the ground to avoid z-fighting
 
@@ -150,7 +151,7 @@ export default function SkyGlobe({
       {place && <Reticle place={place} />}
       {place && pass && rec && <PassScene pass={pass} rec={rec} sceneTime={sceneTime} place={place} />}
       <CameraRig target={target} distance={distance} />
-      <OrbitControls enablePan={false} minDistance={2.8} maxDistance={12} rotateSpeed={0.45} zoomSpeed={0.6} autoRotate={!place} autoRotateSpeed={0.35} />
+      <GlobeControls minDistance={2.35} maxDistance={12} autoRotate={!place} autoRotateSpeed={0.35} />
     </Canvas>
   );
 }
