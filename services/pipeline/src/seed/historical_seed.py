@@ -166,6 +166,11 @@ def store_launch_batch(
     """
     from src.seed import flight_details
 
+    # LL2 pages by launch date, so a launch whose date moves (or ties with
+    # others, like the far-future placeholders) mid-scan can come back on two
+    # pages. Keep one copy per LL2 id: the last, i.e. the most recently fetched.
+    launches = list({str(l.get("id")): l for l in launches}.values())
+
     rows: list[dict[str, Any]] = []
     raw: list[dict[str, Any]] = []  # LL2 payloads, aligned with rows
     for launch in launches:

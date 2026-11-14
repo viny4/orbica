@@ -80,7 +80,9 @@ def store(pairs: Iterable[tuple[str, dict[str, Any]]]) -> tuple[int, int]:
 
     Returns (timeline events written, boosters written).
     """
-    pairs = [(lid, launch) for lid, launch in pairs if lid]
+    # One entry per launch (the last wins): a launch listed twice would have
+    # its rows deleted once and inserted twice, breaking the primary key.
+    pairs = list({lid: launch for lid, launch in pairs if lid}.items())
     if not pairs:
         return 0, 0
     ids = [lid for lid, _ in pairs]

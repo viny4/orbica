@@ -66,3 +66,32 @@ def test_launch_row_maps_flight_extras():
 
 def test_empty_launch_has_no_details():
     assert timeline_rows({}) == [] and booster_rows({}) == []
+
+
+def test_store_writes_each_launch_once_when_listed_twice(monkeypatch):
+    """LL2 paging can return the same launch twice in one sync; its boosters
+    must be inserted once, not twice (duplicate launch_boosters_pkey)."""
+    from contextlib import contextmanager
+
+    from src.seed import flight_details
+
+    calls: list[tuple[str, list]] = []
+
+    class FakeCursor:
+        def execute(self, sql, params=None):
+            pass
+
+        def executemany(self, sql, rows):
+            calls.append((sql.split()[2], list(rows)))
+
+    @contextmanager
+    def fake_cursor():
+        yield FakeCursor()
+
+    monkeypatch.setattr(flight_details, "cursor", fake_cursor)
+    events, boosters = flight_details.store([("id-1", LAUNCH), ("id-1", LAUNCH)])
+    assert boosters == len(booster_rows(LAUNCH))
+    assert events == len(timeline_rows(LAUNCH))
+    for _table, rows in calls:
+        keys = [(r[0], r[1]) for r in rows]  # (launch_id, seq) — the primary key
+        assert len(keys) == len(set(keys))
