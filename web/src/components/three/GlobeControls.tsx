@@ -35,6 +35,11 @@ type Props = {
    * to keep it on screen.
    */
   focus?: React.MutableRefObject<THREE.Vector3 | null>;
+  /**
+   * false: only a pinch (ctrl+wheel) zooms; mouse wheels and two-finger
+   * swipes scroll the page. For globes that sit in a scrolling page's hero.
+   */
+  zoomOnWheel?: boolean;
 };
 
 const EARTH_R = 2; // scene units (matches components/three/geo.ts)
@@ -54,6 +59,7 @@ export function GlobeControls({
   captureScroll = true,
   tilt = true,
   focus,
+  zoomOnWheel = true,
 }: Props) {
   const controls = useRef<ElementRef<typeof OrbitControls>>(null);
   const { camera, gl } = useThree();
@@ -78,6 +84,7 @@ export function GlobeControls({
       // A classic mouse wheel: line mode, or large whole-pixel steps with no sideways motion.
       const mouseWheel = lines || (dx === 0 && Math.abs(dy) >= 50 && Number.isInteger(dy));
       if (!pinch && !mouseWheel && !captureScroll) return; // let the page scroll
+      if (!pinch && !zoomOnWheel) return; // pinch-only globe: wheel/swipe scroll the page
       e.preventDefault();
       touched();
       // Zoom: pinch sends small deltas, swipes and wheels larger ones; clamp
@@ -92,7 +99,7 @@ export function GlobeControls({
       el.removeEventListener("wheel", onWheel, { capture: true });
       el.removeEventListener("pointerdown", touched);
     };
-  }, [gl, camera, enabled, captureScroll, minDistance, maxDistance]);
+  }, [gl, camera, enabled, captureScroll, minDistance, maxDistance, zoomOnWheel]);
 
   useFrame((_, dt) => {
     const c = controls.current;

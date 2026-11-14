@@ -97,7 +97,7 @@ function Dial({ value, max, label, unit, x }: { value: number; max: number; labe
   );
 }
 
-export default function LaunchSequence({ spec, realEvents }: { spec: RocketSpec; realEvents?: RealEvent[] }) {
+export default function LaunchSequence({ spec, realEvents, autoPlay = false }: { spec: RocketSpec; realEvents?: RealEvent[]; autoPlay?: boolean }) {
   const cfg = useMemo(() => deriveConfig(spec), [spec]);
   const base = useMemo(() => deriveProfile(cfg, { reusable: spec.reusable, name: spec.name }), [cfg, spec.reusable, spec.name]);
   const { p, rail } = useMemo(() => withRealTimes(base, realEvents), [base, realEvents]);
@@ -109,6 +109,14 @@ export default function LaunchSequence({ spec, realEvents }: { spec: RocketSpec;
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(10);
   const speedRef = useRef(speed);
   speedRef.current = speed;
+
+  // autoPlay: start the first time it scrolls into view (never restarts on its own).
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoPlay || !inView || autoStarted.current) return;
+    autoStarted.current = true;
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) setPlaying(true);
+  }, [autoPlay, inView]);
 
   useEffect(() => {
     if (!playing || !inView) return;

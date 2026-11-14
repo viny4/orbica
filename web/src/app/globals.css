@@ -319,37 +319,7 @@ body {
     background-size: 64px 64px;
   }
 
-  /* Landing hero backdrop. The stage is a size container so the poster planet
-     can be placed in the same box-relative units the WebGL scene uses (see
-     components/home/heroGeometry.ts — keep the --cx/--cy/--r values in sync). */
-  .hero-stage {
-    container-type: size;
-    /* The planet is deliberately wider than the stage so it bleeds off the
-       edge, but an absolutely positioned child still grows the document's
-       scrollable width. On a phone that widened the page to 469px against a
-       393px viewport, which stretched the fixed header to match and pushed the
-       search and menu buttons past the visible edge, where they could not be
-       tapped. `clip` trims the bleed without making this a scroll container. */
-    overflow: clip;
-  }
-  .hero-planet {
-    --cx: 0.74;
-    --cy: 0.68;
-    --r: 0.5;
-    position: absolute;
-    width: calc(var(--r) * 200cqh);
-    aspect-ratio: 1;
-    left: calc(var(--cx) * 100cqw);
-    top: calc(var(--cy) * 100cqh);
-    transform: translate(-50%, -50%);
-  }
-  @container (max-aspect-ratio: 9/10) {
-    .hero-planet {
-      --cx: 0.5;
-      --cy: 1.08;
-      --r: 0.42;
-    }
-  }
+  /* CSS planet: the placeholder Your sky shows while its globe loads. */
   .hero-planet-body {
     position: absolute;
     inset: 0;
@@ -361,29 +331,6 @@ body {
       0 0 0 1px rgb(125 170 255 / 0.08),
       0 0 90px 12px rgb(70 120 255 / 0.16),
       inset -40px -30px 120px rgb(0 0 0 / 0.85);
-  }
-  .hero-planet-body::after {
-    content: "";
-    position: absolute;
-    inset: -5%;
-    border-radius: 50%;
-    background: radial-gradient(circle, transparent 62%, rgb(140 184 216 / 0.2) 67%, transparent 73%);
-  }
-  /* The planet stays blue on purpose: coral orbits against it are the
-     palette's complementary pair. */
-  .hero-ring {
-    position: absolute;
-    border-radius: 50%;
-    border: 1px solid rgb(255 104 91 / 0.28);
-  }
-  .hero-ring-1 {
-    inset: -32%;
-    transform: rotateX(72deg) rotateZ(-18deg);
-  }
-  .hero-ring-2 {
-    inset: -58%;
-    border-color: rgb(140 184 216 / 0.16);
-    transform: rotateX(77deg) rotateZ(16deg);
   }
 
   /* Long card grids: let the browser skip layout/paint for off-screen rows.

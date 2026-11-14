@@ -124,9 +124,10 @@ function describe(sat: SkySat, place: Place, p: SubPoint): Pass {
 }
 
 /** Every pass in [from, to] for the catalogued satellites whose TLEs we hold. */
-export function findPasses(recs: Map<number, SatRec>, place: Place, from: number, to: number): Pass[] {
+export function findPasses(recs: Map<number, SatRec>, place: Place, from: number, to: number, only?: number[]): Pass[] {
   const out: Pass[] = [];
   for (const sat of SKY_CATALOG) {
+    if (only && !only.includes(sat.norad)) continue;
     const rec = recs.get(sat.norad);
     if (!rec) continue;
 
