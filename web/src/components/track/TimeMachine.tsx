@@ -44,7 +44,7 @@ export default function TimeMachine({
   const isLive = offsetMin === 0 && !playing;
 
   return (
-    <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 border border-line-strong bg-black/70 px-3 py-2 backdrop-blur-md sm:gap-3">
+    <div className="pointer-events-auto absolute bottom-20 left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 border border-line-strong bg-void/75 px-3 py-2 backdrop-blur-md sm:bottom-24 sm:gap-3">
       {/* Play / pause */}
       <button
         onClick={() => setPlaying((p) => !p)}

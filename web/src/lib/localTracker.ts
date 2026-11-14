@@ -81,10 +81,19 @@ export function positionsAt(entries: Entry[], when: Date): LivePos[] {
  * Run the local tracker until the returned stop() is called.
  * `getOffsetSeconds` is read each tick so the time machine keeps working.
  */
+/**
+ * How often the local tracker recomputes the catalogue. Each tick computes
+ * positions for one interval AHEAD of now, and the globe's dot shader glides
+ * every dot from its previous position to that target over the interval, so
+ * motion is continuous and each dot reaches its true position as the next
+ * tick lands. (~18 ms of SGP4 for the full catalogue every 2 s.)
+ */
+export const LOCAL_TICK_MS = 2_000;
+
 export function startLocalTracker(
   onPositions: (p: LivePos[]) => void,
   getOffsetSeconds: () => number,
-  intervalMs = 10_000,
+  intervalMs = LOCAL_TICK_MS,
 ): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -93,7 +102,7 @@ export function startLocalTracker(
     .then((entries) => {
       if (stopped) return;
       const tick = () => {
-        const when = new Date(Date.now() + getOffsetSeconds() * 1000);
+        const when = new Date(Date.now() + intervalMs + getOffsetSeconds() * 1000);
         onPositions(positionsAt(entries, when));
       };
       tick();

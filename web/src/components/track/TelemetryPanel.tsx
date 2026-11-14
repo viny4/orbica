@@ -131,7 +131,7 @@ export default function TelemetryPanel({
     : [];
 
   return (
-    <div className="absolute bottom-16 left-3 z-20 flex w-[min(340px,calc(100%-1.5rem))] flex-col border bg-black/85 shadow-2xl backdrop-blur-md"
+    <div className="absolute right-4 top-[10.5rem] z-30 flex max-h-[calc(100%-17rem)] w-[min(340px,calc(100%-2rem))] flex-col overflow-y-auto border bg-void/85 shadow-2xl backdrop-blur-md rp-fade-in max-sm:bottom-40 max-sm:top-auto sm:right-8"
       style={{ borderColor: `${tracked.color}66` }}>
       {/* Header */}
       <div className="flex items-center justify-between border-b border-line bg-white/[0.02] px-4 py-3">

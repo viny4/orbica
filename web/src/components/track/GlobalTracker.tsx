@@ -1,12 +1,12 @@
 "use client";
 
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { OrbitControls, Stars, Html, Line } from "@react-three/drei";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { Stars, Html, Line } from "@react-three/drei";
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { Earth } from "@/components/three/Earth";
-import { latLngAltToVec3, groundTrack, propagateTLE, getOrbitalElements, type GeoPos } from "@/components/three/geo";
+import { latLngAltToVec3, groundTrack, propagateTLE, getOrbitalElements, EARTH_R, type GeoPos } from "@/components/three/geo";
 import { useInView } from "@/components/three/useInView";
 import { WebGLGuard, WebGLFallback } from "@/components/three/WebGLGuard";
 import { Footprint } from "@/components/three/Footprint";
@@ -19,9 +19,13 @@ import ISSModel from "@/components/three/ISSModel";
 import ProceduralSatelliteModel from "@/components/three/ProceduralSatelliteModel";
 import { CountryLabels } from "@/components/three/CountryLabels";
 import { apiFetch } from "@/lib/clientApi";
+import { HudFrame } from "@/components/hud/Frame";
+import { HudProvenance } from "@/components/hud/Provenance";
 import { decodeLivePositions, type LivePos } from "@/lib/livePositions";
+import { LOCAL_TICK_MS } from "@/lib/localTracker";
 import { startLocalTracker, rpcEnabled } from "@/lib/localTracker";
 import { PALETTE } from "@/lib/palette";
+import { GlobeControls } from "@/components/three/GlobeControls";
 
 interface Meta {
   id: string; // slug
@@ -347,10 +351,71 @@ function UserLocationMarker({ lat, lng }: { lat: number; lng: number }) {
   );
 }
 
+// ── dots ─────────────────────────────────────────────────────────────────────
+// Crisp dots: a bright core with a soft halo, sized in screen pixels (so they
+// stay the same size on any display) and shrinking gently with distance.
+const DotShader = {
+  vertexShader: `
+    uniform float uSize;
+    uniform float uPixelRatio;
+    uniform float uMix;
+    uniform vec3 uSun;
+    attribute vec3 aPrev;
+    varying vec3 vColor;
+    void main() {
+      // Glide from the previous position to the new target across one tick.
+      vec3 p = mix(aPrev, position, uMix);
+      // Earth's shadow (cylindrical): dim satellites on the night side that
+      // the Sun can't reach; sunlit ones keep their full glow.
+      float along = dot(p, uSun);
+      float perp = length(p - along * uSun);
+      float shadow = step(along, 0.0) * (1.0 - smoothstep(1.96, 2.04, perp));
+      vColor = color * mix(1.0, 0.3, shadow);
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_PointSize = uSize * uPixelRatio * (7.0 / -mv.z);
+      gl_Position = projectionMatrix * mv;
+    }
+  `,
+  fragmentShader: `
+    varying vec3 vColor;
+    void main() {
+      float d = length(gl_PointCoord - 0.5);
+      if (d > 0.5) discard;
+      float core = smoothstep(0.2, 0.0, d);
+      float halo = smoothstep(0.5, 0.05, d) * 0.45;
+      gl_FragColor = vec4(vColor * (core * 1.5 + halo), core + halo);
+    }
+  `,
+};
+
+const _earth = new THREE.Sphere(new THREE.Vector3(), EARTH_R);
+const _hit = new THREE.Vector3();
+/**
+ * The dot nearest the cursor among those actually visible: dots behind the
+ * Earth are ignored, and the closest-to-the-ray wins (not the first hit along
+ * it, which used to pick an arbitrary neighbour).
+ */
+function pickDot(e: ThreeEvent<MouseEvent | PointerEvent>, points: THREE.Points | null): number | null {
+  if (!points) return null;
+  const earthAt = e.ray.intersectSphere(_earth, _hit) ? e.ray.origin.distanceTo(_hit) : Infinity;
+  let best: number | null = null;
+  let bestD = Infinity;
+  for (const it of e.intersections) {
+    if (it.object !== points || it.index == null || it.distance > earthAt) continue;
+    const d = it.distanceToRay ?? Infinity;
+    if (d < bestD) {
+      bestD = d;
+      best = it.index;
+    }
+  }
+  return best;
+}
+
 // ── cloud ────────────────────────────────────────────────────────────────────
-function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick }: {
+function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick, sun }: {
   positions: LivePos[]; meta: Map<number, Meta>; mode: ColorMode; filter: string | null; dim: boolean; showMesh: boolean;
   onPick: (p: LivePos) => void;
+  sun: THREE.Vector3;
 }) {
   const ref = useRef<THREE.Points>(null);
   const linesRef = useRef<THREE.LineSegments>(null);
@@ -360,6 +425,28 @@ function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick }
   );
   const shownRef = useRef(shown);
   shownRef.current = shown;
+  const [hover, setHover] = useState<LivePos | null>(null);
+  useEffect(() => {
+    document.body.style.cursor = hover ? "pointer" : "";
+    return () => {
+      document.body.style.cursor = "";
+    };
+  }, [hover]);
+
+  const { camera, raycaster, viewport } = useThree();
+  const dotUniforms = useMemo(
+    () => ({ uSize: { value: 5.5 }, uPixelRatio: { value: 1 }, uMix: { value: 1 }, uSun: { value: new THREE.Vector3(1, 0, 0) } }),
+    [],
+  );
+  const tickStart = useRef(0);
+  useFrame(() => {
+    dotUniforms.uPixelRatio.value = viewport.dpr;
+    dotUniforms.uMix.value = Math.min(1, (performance.now() - tickStart.current) / LOCAL_TICK_MS);
+    dotUniforms.uSun.value.copy(sun).normalize();
+    // Hit radius ~6 px on screen at any zoom (it was a fixed 0.08 units,
+    // about 250 km, so empty clicks still caught a satellite).
+    raycaster.params.Points = { threshold: 0.0045 * camera.position.length() };
+  });
 
   const [posAttr, colAttr] = useMemo(() => {
     const posArr = new Float32Array(shown.length * 3);
@@ -375,9 +462,9 @@ function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick }
       const cStr = colorFor(mode, p, meta.get(p.norad_id));
       colorObj.set(cStr);
       if (dim) {
-        colorObj.multiplyScalar(0.05); // Barely visible background glow when tracking a specific satellite
+        colorObj.multiplyScalar(0.12); // Faint background while tracking a specific satellite
       } else {
-        colorObj.multiplyScalar(0.45); // Softened default brightness to reduce clutter
+        colorObj.multiplyScalar(0.8);
       }
       colArr[i * 3] = colorObj.r;
       colArr[i * 3 + 1] = colorObj.g;
@@ -386,6 +473,26 @@ function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick }
 
     return [posArr, colArr];
   }, [shown, mode, meta, dim]);
+
+  // Where each dot was last tick, keyed by NORAD id, so the shader can glide
+  // it to its new target even when the filtered list changes order.
+  const lastPos = useRef(new Map<number, [number, number, number]>());
+  const prevAttr = useMemo(() => {
+    const arr = new Float32Array(posAttr.length);
+    const next = new Map<number, [number, number, number]>();
+    shown.forEach((p, i) => {
+      const x = posAttr[i * 3], y = posAttr[i * 3 + 1], z = posAttr[i * 3 + 2];
+      const before = lastPos.current.get(p.norad_id);
+      // Unknown or far away (time-machine jump, new object): appear in place.
+      const jump = !before || (before[0] - x) ** 2 + (before[1] - y) ** 2 + (before[2] - z) ** 2 > 0.04;
+      arr[i * 3] = jump ? x : before[0];
+      arr[i * 3 + 1] = jump ? y : before[1];
+      arr[i * 3 + 2] = jump ? z : before[2];
+      next.set(p.norad_id, [x, y, z]);
+    });
+    lastPos.current = next;
+    return arr;
+  }, [posAttr, shown]);
 
   // Upload into one growable pair of GPU buffers. Allocating fresh
   // BufferAttributes every tick left the old GL buffers for the garbage
@@ -400,19 +507,25 @@ function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick }
       capacity.current = Math.max(n, Math.ceil(capacity.current * 1.25), 1024);
       const pos = new THREE.BufferAttribute(new Float32Array(capacity.current * 3), 3).setUsage(THREE.DynamicDrawUsage);
       const col = new THREE.BufferAttribute(new Float32Array(capacity.current * 3), 3).setUsage(THREE.DynamicDrawUsage);
+      const prev = new THREE.BufferAttribute(new Float32Array(capacity.current * 3), 3).setUsage(THREE.DynamicDrawUsage);
       geom.dispose(); // releases the previous GL buffers
       geom.setAttribute("position", pos);
       geom.setAttribute("color", col);
+      geom.setAttribute("aPrev", prev);
     }
     const pos = geom.getAttribute("position") as THREE.BufferAttribute;
     const col = geom.getAttribute("color") as THREE.BufferAttribute;
+    const prev = geom.getAttribute("aPrev") as THREE.BufferAttribute;
     (pos.array as Float32Array).set(posAttr);
     (col.array as Float32Array).set(colAttr);
+    (prev.array as Float32Array).set(prevAttr);
     pos.needsUpdate = true;
     col.needsUpdate = true;
+    prev.needsUpdate = true;
+    tickStart.current = performance.now();
     geom.setDrawRange(0, n);
     geom.computeBoundingSphere();
-  }, [posAttr, colAttr]);
+  }, [posAttr, colAttr, prevAttr]);
   useEffect(() => () => ref.current?.geometry.dispose(), []);
 
   const [linePosAttr, setLinePosAttr] = useState<Float32Array | null>(null);
@@ -487,22 +600,47 @@ function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick }
     <points
       ref={ref}
       onClick={(e) => {
+        // A drag that ends over a dot is a rotation, not a selection.
+        if (e.delta > 5) return;
+        const id = pickDot(e, ref.current);
+        if (id == null || !shownRef.current[id]) return;
         e.stopPropagation();
-        const id = e.index;
-        if (id != null && shownRef.current[id]) onPick(shownRef.current[id]);
+        onPick(shownRef.current[id]);
       }}
+      onPointerMove={(e) => {
+        const id = pickDot(e, ref.current);
+        const p = id != null ? shownRef.current[id] ?? null : null;
+        setHover((h) => (h?.norad_id === p?.norad_id ? h : p));
+      }}
+      onPointerOut={() => setHover(null)}
     >
       <bufferGeometry />
-      <pointsMaterial
-        size={0.022}
-        map={sprite}
+      <shaderMaterial
+        vertexShader={DotShader.vertexShader}
+        fragmentShader={DotShader.fragmentShader}
+        uniforms={dotUniforms}
+        vertexColors
         transparent
         depthWrite={false}
-        vertexColors
         blending={THREE.AdditiveBlending}
-        sizeAttenuation={true}
       />
     </points>
+    {hover && (
+      <group position={latLngAltToVec3(hover.lat, hover.lng, hover.altitude_km)}>
+        <mesh>
+          <sphereGeometry args={[0.014, 12, 12]} />
+          <meshBasicMaterial color="#f4ede0" />
+        </mesh>
+        <Html center position={[0, 0.09, 0]} style={{ pointerEvents: "none" }}>
+          <div className="whitespace-nowrap border border-line-strong bg-black/80 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink backdrop-blur">
+            <div className="text-accent">{meta.get(hover.norad_id)?.name ?? `NORAD ${hover.norad_id}`}</div>
+            <div className="mt-0.5 text-ink-3">
+              {band(hover.altitude_km)} · {Math.round(hover.altitude_km).toLocaleString()} km · click to track
+            </div>
+          </div>
+        </Html>
+      </group>
+    )}
     {showMesh && linePosAttr && (
       <lineSegments ref={linesRef}>
         <bufferGeometry />
@@ -529,7 +667,15 @@ function TrackedSatellite({ sat, isPrimary, offsetMin, userCoords, viewMode, onT
 
   const orbitWidth = isPrimary ? 2.2 : 1.4;
 
+  const { camera } = useThree();
   useFrame((_, delta) => {
+    // Keep the model and halo a sensible size on screen: shrink them as the
+    // camera closes in, so zooming never fills the view with one satellite.
+    if (marker.current) {
+      const k = THREE.MathUtils.clamp(camera.position.distanceTo(marker.current.position) * 0.32, 0.12, 1);
+      marker.current.scale.setScalar(k);
+      glow.current?.scale.setScalar(k);
+    }
     acc.current += delta;
     if (acc.current < 0.2) return;
     acc.current = 0;
@@ -617,6 +763,80 @@ function Bars({ data, colorOf, onClick, active }: {
   );
 }
 
+// Fly the camera round to face a satellite that was just picked.
+function FlyTo({ goal, enabled }: { goal: { v: THREE.Vector3; n: number } | null; enabled: boolean }) {
+  const { camera, gl } = useThree();
+  const flying = useRef(false);
+  const target = useRef(new THREE.Vector3());
+  useEffect(() => {
+    if (!goal || !enabled) return;
+    const dist = THREE.MathUtils.clamp(camera.position.length(), 3.6, 6.5);
+    target.current.copy(goal.v).normalize().multiplyScalar(dist);
+    flying.current = true;
+    const stop = () => {
+      flying.current = false;
+    };
+    gl.domElement.addEventListener("pointerdown", stop);
+    gl.domElement.addEventListener("wheel", stop, { passive: true });
+    return () => {
+      gl.domElement.removeEventListener("pointerdown", stop);
+      gl.domElement.removeEventListener("wheel", stop);
+    };
+  }, [goal, enabled, camera, gl]);
+  useFrame((_, dt) => {
+    if (!flying.current) return;
+    camera.position.lerp(target.current, 1 - Math.exp(-dt * 2.6));
+    camera.lookAt(0, 0, 0);
+    if (camera.position.distanceTo(target.current) < 0.01) flying.current = false;
+  });
+  return null;
+}
+
+// Follow: keep the camera pointed at a moving satellite. Any drag ends it.
+function Follow({ pos, active, onStop }: { pos: GeoPos | null; active: boolean; onStop: () => void }) {
+  const { camera, gl } = useThree();
+  const goal = useRef(new THREE.Vector3());
+  useEffect(() => {
+    if (!active) return;
+    const stop = () => onStop();
+    gl.domElement.addEventListener("pointerdown", stop);
+    return () => gl.domElement.removeEventListener("pointerdown", stop);
+  }, [active, gl, onStop]);
+  useFrame((_, dt) => {
+    if (!active || !pos) return;
+    const dist = camera.position.length();
+    goal.current.set(...latLngAltToVec3(pos.lat, pos.lng, pos.altKm)).normalize().multiplyScalar(dist);
+    camera.position.lerp(goal.current, 1 - Math.exp(-dt * 1.8));
+    camera.position.setLength(dist);
+    camera.lookAt(0, 0, 0);
+  });
+  return null;
+}
+
+// One close approach at a time, rotating every few seconds. Replaces the old
+// full-width scrolling red ticker; links to the full list on Intel.
+function ConjunctionChip({ items }: { items: { sat_a_name: string; sat_b_name: string; miss_km: number; rel_speed_kms: number }[] }) {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    if (items.length < 2) return;
+    const id = setInterval(() => setI((v) => (v + 1) % items.length), 4500);
+    return () => clearInterval(id);
+  }, [items.length]);
+  if (items.length === 0) return null;
+  const c = items[i % items.length];
+  return (
+    <Link
+      href="/intel/conjunctions"
+      className="absolute right-8 top-8 z-30 hidden max-w-[400px] border border-danger/40 xl:block bg-black/60 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-2 backdrop-blur-md transition-colors hover:border-danger sm:right-8 sm:top-8"
+    >
+      <span key={i} className="block truncate rp-fade-in">
+        <span className="text-danger">● Close pass </span>
+        {c.sat_a_name} ↔ {c.sat_b_name} · {c.miss_km.toFixed(2)} km · {c.rel_speed_kms.toFixed(1)} km/s
+      </span>
+    </Link>
+  );
+}
+
 // ── main ─────────────────────────────────────────────────────────────────────
 export default function GlobalTracker() {
   const { positions, status, setOffset } = useTrackerStream();
@@ -636,10 +856,16 @@ export default function GlobalTracker() {
     [trackedSats, primaryNorad],
   );
   const [query, setQuery] = useState("");
-  const [showPanel, setShowPanel] = useState(true);
+  const [showPanel, setShowPanel] = useState(false);
   const [showMesh, setShowMesh] = useState(false);
   const [viewMode, setViewMode] = useState<"orbit" | "sky" | "ride">("orbit");
   const conjunctions = useConjunctions();
+  const [flyGoal, setFlyGoal] = useState<{ v: THREE.Vector3; n: number } | null>(null);
+  const [follow, setFollow] = useState(false);
+  // Zoom target: the tracked satellite's current position (scene units).
+  const focusRef = useRef<THREE.Vector3 | null>(null);
+  const stopFollow = useCallback(() => setFollow(false), []);
+  const searchRef = useRef<HTMLInputElement>(null);
   // Ride-along has no target once the satellite is untracked — fall back to orbit.
   useEffect(() => {
     if (viewMode === "ride" && !primary) setViewMode("orbit");
@@ -772,11 +998,48 @@ export default function GlobalTracker() {
     } catch { /* ignore */ }
   }, [meta]);
 
+  const fromUrl = useRef(false);
+  useEffect(() => {
+    if (fromUrl.current || meta.size === 0) return;
+    fromUrl.current = true;
+    const n = Number(new URLSearchParams(window.location.search).get("sat"));
+    if (Number.isInteger(n) && n > 0) track(n);
+  }, [meta, track]);
+  useEffect(() => {
+    if (!fromUrl.current) return;
+    const url = new URL(window.location.href);
+    if (primary) url.searchParams.set("sat", String(primary.norad));
+    else url.searchParams.delete("sat");
+    window.history.replaceState(null, "", url.toString());
+  }, [primary]);
+
+  useEffect(() => {
+    if (!primary) setFollow(false);
+  }, [primary]);
+
   const untrack = useCallback((norad: number) => {
     setTrackedSats((prev) => prev.filter((s) => s.norad !== norad));
     setPrimaryNorad((p) => (p === norad ? null : p));
     setTelemetry(null);
   }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA";
+      if (e.key === "/" && !typing) {
+        e.preventDefault();
+        searchRef.current?.focus();
+      } else if (e.key === "Escape" && !e.defaultPrevented && primary && !typing) {
+        untrack(primary.norad);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [primary, untrack]);
+
+  useEffect(() => {
+    focusRef.current = primary && telemetry ? new THREE.Vector3(...latLngAltToVec3(telemetry.lat, telemetry.lng, telemetry.altKm)) : null;
+  }, [primary, telemetry]);
 
   const primaryPeriod = useMemo(() => {
     if (!primary) return null;
@@ -796,30 +1059,10 @@ export default function GlobalTracker() {
   const modeData = mode === "orbit" ? regime : mode === "purpose" ? purpose : tally(positions, (p) => meta.get(p.norad_id)?.constellation ?? null).slice(0, 8);
 
   return (
-    <div className={`grid gap-4 ${showPanel ? "lg:grid-cols-[300px_1fr]" : "grid-cols-1"}`}>
-      <style>{`
-        @keyframes ticker {
-          0% { transform: translateX(0); }
-          100% { transform: translateX(-50%); }
-        }
-      `}</style>
-      
-      {conjunctions.length > 0 && (
-        <div className="fixed top-16 left-0 w-full overflow-hidden bg-danger/20 text-ink text-[10px] font-mono tracking-widest border-b border-danger/30 py-1.5 z-20 backdrop-blur pointer-events-none">
-          <div className="animate-[ticker_60s_linear_infinite] whitespace-nowrap">
-            {conjunctions.concat(conjunctions).map((c, i) => (
-              <span key={i} className="mx-8">
-                <span className="font-bold text-danger">WARNING: </span>
-                {c.sat_a_name} ↔ {c.sat_b_name} · MISS: {c.miss_km.toFixed(2)}km · REL SPEED: {c.rel_speed_kms.toFixed(1)}km/s
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
+    <div className="relative h-[calc(100svh-4rem)] min-h-[560px] w-full overflow-hidden bg-black">
       {/* analytics sidebar */}
       {showPanel && (
-        <aside className="order-2 lg:order-1 space-y-6 lg:max-h-[82vh] lg:overflow-y-auto pr-1">
+        <aside className="absolute bottom-28 left-4 top-40 z-30 w-[min(310px,calc(100%-2rem))] space-y-6 overflow-y-auto border border-line-strong bg-void/85 p-4 backdrop-blur-md sm:left-6">
           <div className="flex items-center gap-2 text-xs font-mono">
             <span className={`inline-block w-2 h-2 rounded-full ${status === "live" ? "bg-success" : status === "connecting" ? "bg-warning" : "bg-danger"}`} />
             <span className="text-ink-2">{status === "live" ? `${positions.length.toLocaleString()} live` : status}</span>
@@ -956,7 +1199,7 @@ export default function GlobalTracker() {
       )}
 
       {/* globe — first on mobile (the main view), sidebar drops below it */}
-      <div ref={ref} className="order-1 lg:order-2 relative h-[70vh] lg:h-[82vh] overflow-hidden border border-line bg-black">
+      <div ref={ref} className="absolute inset-0">
         {armed && (
           <WebGLGuard fallback={<WebGLFallback label="The live 3D tracker needs WebGL" />}>
           <Canvas
@@ -975,7 +1218,10 @@ export default function GlobalTracker() {
               )}
               {viewMode !== "sky" && <CountryLabels />}
               {userCoords && <UserLocationMarker lat={userCoords.lat} lng={userCoords.lng} />}
-              <SatelliteCloud positions={positions} meta={meta} mode={mode} filter={filter} dim={trackedSats.length > 0} showMesh={showMesh} onPick={(p) => track(p.norad_id)} />
+              <SatelliteCloud positions={positions} meta={meta} mode={mode} filter={filter} dim={trackedSats.length > 0} showMesh={showMesh} sun={sunVec} onPick={(p) => {
+                  track(p.norad_id);
+                  setFlyGoal({ v: new THREE.Vector3(...latLngAltToVec3(p.lat, p.lng, p.altitude_km)), n: Date.now() });
+                }} />
               {trackedSats.map((s) => (
                 <TrackedSatellite
                   key={s.norad}
@@ -996,17 +1242,29 @@ export default function GlobalTracker() {
                 <RideAlongCamera line1={primary.line1} line2={primary.line2} offsetMin={offsetMin} active={viewMode === "ride"} />
               )}
             </Suspense>
-            <OrbitControls enablePan={false} minDistance={3.2} maxDistance={20} autoRotate={trackedSats.length === 0 && viewMode === "orbit"} autoRotateSpeed={0.18} enabled={viewMode === "orbit"} />
+            <FlyTo goal={flyGoal} enabled={viewMode === "orbit" && !follow} />
+            <Follow pos={telemetry} active={follow && viewMode === "orbit"} onStop={stopFollow} />
+            <GlobeControls focus={focusRef} minDistance={2.5} maxDistance={20} autoRotate={trackedSats.length === 0 && viewMode === "orbit"} autoRotateSpeed={0.18} enabled={viewMode === "orbit"} />
           </Canvas>
           </WebGLGuard>
         )}
 
         {/* Floating view toggles — Sky View (needs your location) + Ride Along (needs a tracked satellite) */}
-        <div className="absolute top-4 right-4 z-10 flex flex-col items-end gap-2">
+        <div className="absolute right-4 top-24 z-30 flex flex-wrap items-center justify-end gap-2 sm:right-8 sm:top-[7.5rem]">
+          {primary && viewMode === "orbit" && (
+            <button
+              type="button"
+              onClick={() => setFollow((f) => !f)}
+              aria-pressed={follow}
+              className={`border px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] backdrop-blur ${follow ? "border-accent bg-accent/15 text-accent" : "border-line-strong bg-black/50 text-ink-2 hover:border-white/50 hover:text-white"}`}
+            >
+              {follow ? "◎ Following" : "◎ Follow"} {primary.name.replace(/ \(.*\)$/, "")}
+            </button>
+          )}
           {userCoords && (
             <button
               onClick={() => setViewMode(v => v === "sky" ? "orbit" : "sky")}
-              className={`flex items-center gap-2 px-5 py-2.5 border rounded-full text-[11px] font-mono uppercase tracking-widest transition-all shadow-xl backdrop-blur-md ${viewMode === "sky" ? "bg-emerald-500/20 border-emerald-500 text-success shadow-emerald-500/20" : "bg-black/50 border-line-strong text-ink-2 hover:bg-white/10 hover:text-white hover:border-white/50"}`}
+              className={`flex items-center gap-2 px-3 py-1.5 border text-[10px] font-mono uppercase tracking-[0.18em] transition-colors backdrop-blur-md ${viewMode === "sky" ? "bg-emerald-500/20 border-emerald-500 text-success shadow-emerald-500/20" : "bg-black/50 border-line-strong text-ink-2 hover:bg-white/10 hover:text-white hover:border-white/50"}`}
             >
               {viewMode === "sky" ? "Exit Sky View" : "🔭 Enter Sky View"}
             </button>
@@ -1014,7 +1272,7 @@ export default function GlobalTracker() {
           {primary && (
             <button
               onClick={() => setViewMode(v => v === "ride" ? "orbit" : "ride")}
-              className={`flex items-center gap-2 px-5 py-2.5 border rounded-full text-[11px] font-mono uppercase tracking-widest transition-all shadow-xl backdrop-blur-md ${viewMode === "ride" ? "bg-accent/15 border-accent text-accent shadow-accent/20" : "bg-black/50 border-line-strong text-ink-2 hover:bg-white/10 hover:text-white hover:border-white/50"}`}
+              className={`flex items-center gap-2 px-3 py-1.5 border text-[10px] font-mono uppercase tracking-[0.18em] transition-colors backdrop-blur-md ${viewMode === "ride" ? "bg-accent/15 border-accent text-accent shadow-accent/20" : "bg-black/50 border-line-strong text-ink-2 hover:bg-white/10 hover:text-white hover:border-white/50"}`}
             >
               {viewMode === "ride" ? "Exit Ride Along" : "🛰 Ride Along"}
             </button>
@@ -1022,11 +1280,11 @@ export default function GlobalTracker() {
         </div>
 
         {/* search-to-track — sits below the stats toggle on mobile to avoid overlap */}
-        <div className="absolute top-14 sm:top-3 left-1/2 -translate-x-1/2 w-[min(420px,92%)]">
+        <div className="absolute left-1/2 top-[8.5rem] z-30 w-[min(440px,calc(100%-2rem))] -translate-x-1/2 sm:top-8">
           <div className="relative">
-            <input value={query} onChange={(e) => setQuery(e.target.value)}
-              placeholder="Track a satellite — ISS, Hubble, Starlink…"
-              className="w-full bg-black/70 backdrop-blur border border-line-strong focus:border-accent outline-none px-4 py-2.5 text-sm placeholder:text-ink-4" />
+            <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)}
+              placeholder="Track a satellite — ISS, Hubble, Starlink…  ( / )"
+              className="w-full border border-line-strong bg-void/70 px-4 py-2.5 font-mono text-sm tracking-wide outline-none backdrop-blur-md placeholder:text-ink-4 focus:border-accent" />
             {results.length > 0 && (
               <ul className="absolute top-full mt-1 w-full bg-surface border border-line-strong max-h-72 overflow-y-auto z-10">
                 {results.map((s) => (
@@ -1061,13 +1319,32 @@ export default function GlobalTracker() {
           )
         )}
 
-        {/* panel toggle */}
-        <button onClick={() => setShowPanel((s) => !s)} className="absolute top-3 left-3 text-[10px] tracking-[0.2em] uppercase text-ink-3 hover:text-white bg-black/50 border border-line-strong px-2.5 py-1.5">
-          {showPanel ? "Hide stats" : "Stats"}
+        {/* layers toggle */}
+        <button
+          type="button"
+          onClick={() => setShowPanel((v) => !v)}
+          aria-pressed={showPanel}
+          className={`absolute left-4 top-24 z-30 border px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] backdrop-blur sm:left-8 sm:top-[7.5rem] ${showPanel ? "border-accent bg-accent/15 text-accent" : "border-line-strong bg-black/50 text-ink-2 hover:border-white/50 hover:text-white"}`}
+        >
+          {showPanel ? "✕ Layers" : "☰ Layers & stats"}
         </button>
 
         {/* time machine */}
         <TimeMachine offsetMin={offsetMin} setOffsetMin={setOffsetMin} shownTime={shownTime} orbitPeriodMin={primaryPeriod} />
+      </div>
+
+      {/* HUD chrome over the stage */}
+      <HudFrame className="max-sm:hidden" />
+      <div className="pointer-events-none absolute left-4 top-5 z-20 sm:left-8 sm:top-8">
+        <p className="eyebrow">Live tracker · SGP4</p>
+        <p className="mt-2 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-ink-2">
+          <span className={`inline-block h-1.5 w-1.5 rounded-full ${status === "live" ? "bg-success" : status === "connecting" ? "bg-warning" : "bg-danger"}`} />
+          {status === "live" ? `${positions.length.toLocaleString()} objects live` : status}
+        </p>
+      </div>
+      <ConjunctionChip items={conjunctions} />
+      <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 sm:inset-x-8 sm:bottom-6">
+        <HudProvenance />
       </div>
     </div>
   );

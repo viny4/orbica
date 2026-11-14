@@ -22,27 +22,31 @@ const COUNTRIES = [
   { name: "South Africa", lat: -30.5595, lng: 22.9375 },
 ];
 
+const _point = new THREE.Vector3();
+const _normal = new THREE.Vector3();
+const _toCam = new THREE.Vector3();
+
 function CountryMarker({ name, lat, lng }: { name: string; lat: number; lng: number }) {
   const ref = useRef<THREE.Group>(null);
-  // Earth radius is 2.0; project slightly above surface (e.g. 5km above surface)
+  const label = useRef<HTMLDivElement>(null);
   const pos = latLngAltToVec3(lat, lng, 10);
   const { camera } = useThree();
 
+  // drei's <Html> is a DOM overlay: hiding the parent group does not hide it,
+  // which is why far-side labels (Japan, China…) showed through the globe.
+  // Toggle the label element itself, using the real line of sight (the camera
+  // may be tilted, so its position alone isn't the view direction).
   useFrame(() => {
     if (!ref.current) return;
-    const dist = camera.position.length();
-    // Only show when zoomed in close (dist < 5.8)
-    if (dist > 5.8) {
-      ref.current.visible = false;
-      return;
+    _point.set(...pos);
+    _normal.copy(_point).normalize();
+    _toCam.copy(camera.position).sub(_point).normalize();
+    const facing = _normal.dot(_toCam);
+    const show = camera.position.length() < 5.8 && facing > 0.2;
+    ref.current.visible = show;
+    if (label.current) {
+      label.current.style.opacity = show ? String(Math.min(1, (facing - 0.2) * 4)) : "0";
     }
-
-    // Check if on facing hemisphere
-    const pointVec = new THREE.Vector3(...pos).normalize();
-    const camVec = new THREE.Vector3().copy(camera.position).normalize();
-    const dot = pointVec.dot(camVec);
-
-    ref.current.visible = dot > 0.25;
   });
 
   return (
@@ -51,8 +55,13 @@ function CountryMarker({ name, lat, lng }: { name: string; lat: number; lng: num
         <sphereGeometry args={[0.006, 8, 8]} />
         <meshBasicMaterial color={PALETTE.cream} transparent opacity={0.6} />
       </mesh>
-      <Html distanceFactor={5.5} center>
-        <div className="text-[8px] font-mono tracking-widest text-white/50 bg-black/75 px-1.5 py-0.5 border border-white/10 pointer-events-none uppercase whitespace-nowrap select-none">
+      {/* Fixed pixel size (no distanceFactor): labels used to balloon on zoom. */}
+      <Html center position={[0, 0.03, 0]} style={{ pointerEvents: "none" }}>
+        <div
+          ref={label}
+          style={{ opacity: 0, transition: "opacity 200ms" }}
+          className="font-mono text-[9px] uppercase tracking-[0.2em] text-ink-3 whitespace-nowrap select-none [text-shadow:0_0_6px_rgb(0_0_0/0.9)]"
+        >
           {name}
         </div>
       </Html>

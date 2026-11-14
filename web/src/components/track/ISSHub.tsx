@@ -25,7 +25,7 @@ export default function ISSHub({ velocity, altitude, onClose }: { velocity: numb
     : [["Status", "Propagating…"]];
 
   return (
-    <div className="absolute bottom-16 right-4 z-20 flex w-[min(340px,calc(100%-2rem))] flex-col border border-accent/30 bg-black/80 shadow-2xl backdrop-blur-md lg:bottom-4">
+    <div className="absolute right-4 top-[10.5rem] z-30 flex max-h-[calc(100%-17rem)] w-[min(340px,calc(100%-2rem))] flex-col overflow-y-auto border border-accent/30 bg-void/85 shadow-2xl backdrop-blur-md rp-fade-in max-sm:bottom-40 max-sm:top-auto sm:right-8">
       <div className="flex items-center justify-between border-b border-line bg-white/[0.02] px-4 py-3">
         <div className="flex items-center gap-2">
           <span className="relative flex h-2 w-2">
