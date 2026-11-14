@@ -154,16 +154,21 @@ def seed_pads(client: LL2Client, agency_by_ll2: dict[int, str]) -> tuple[dict[in
     return _lookup_ll2_to_id("launch_sites"), added, updated, details
 
 
-def seed_launches(
-    client: LL2Client,
+def store_launch_batch(
+    launches: list[dict[str, Any]],
     rocket_by_ll2: dict[int, str],
     agency_by_ll2: dict[int, str],
     site_by_ll2: dict[int, str],
-    net_gte: str = "1957-01-01",
 ) -> tuple[int, int, dict]:
-    log.info("seeding launches (%s → now)...", net_gte)
-    rows = []
-    for launch in client.launches(net_gte=net_gte):
+    """Upsert a batch of detailed LL2 launches, then their timeline + boosters.
+
+    Shared by the recurring sync (seed_launches) and the history backfill.
+    """
+    from src.seed import flight_details
+
+    rows: list[dict[str, Any]] = []
+    raw: list[dict[str, Any]] = []  # LL2 payloads, aligned with rows
+    for launch in launches:
         row = m.launch_row(
             launch,
             rocket_id=rocket_by_ll2.get(m.g(launch, "rocket", "configuration", "id")),
@@ -172,11 +177,42 @@ def seed_launches(
         )
         if row["ll2_uuid"] is not None:
             rows.append(row)
+            raw.append(launch)
     results = upsert_many(
         "launch_events", rows, conflict="ll2_uuid",
         update_cols=[k for k in (rows[0] if rows else {}) if k != "ll2_uuid"],
     )
     added, updated, details = _tally(rows, results)
+
+    # Unchanged launch rows come back without an id, but their timeline may
+    # still have changed: look those ids up by LL2 uuid.
+    ids = [rid for rid, _status in results]
+    missing = [str(row["ll2_uuid"]) for rid, row in zip(ids, rows) if rid is None]
+    if missing:
+        with cursor() as cur:
+            cur.execute(
+                "SELECT ll2_uuid::text AS u, id::text AS id FROM launch_events WHERE ll2_uuid::text = ANY(%s)",
+                (missing,),
+            )
+            by_uuid = {r["u"]: r["id"] for r in cur.fetchall()}
+        ids = [rid or by_uuid.get(str(row["ll2_uuid"])) for rid, row in zip(ids, rows)]
+    events, boosters = flight_details.store(zip(ids, raw))
+    details["timeline_events"] = events
+    details["boosters"] = boosters
+    return added, updated, details
+
+
+def seed_launches(
+    client: LL2Client,
+    rocket_by_ll2: dict[int, str],
+    agency_by_ll2: dict[int, str],
+    site_by_ll2: dict[int, str],
+    net_gte: str = "1957-01-01",
+) -> tuple[int, int, dict]:
+    log.info("seeding launches (%s → now)...", net_gte)
+    launches = list(client.launches(net_gte=net_gte))
+    added, updated, details = store_launch_batch(launches, rocket_by_ll2, agency_by_ll2, site_by_ll2)
+    log.info("flight details: %d timeline events, %d boosters", details["timeline_events"], details["boosters"])
     log.info("launches: added %d, updated %d, unchanged %d", added, updated, details["unchanged"])
     return added, updated, details
 

@@ -174,6 +174,39 @@ def _first_url(urls: list[dict] | None) -> str | None:
     return None
 
 
+def _webcasts(vids: Any) -> str | None:
+    """LL2 vid_urls → compact JSON list for the launch page (None if empty)."""
+    import json
+    out = []
+    for v in vids or []:
+        url = v.get("url") if isinstance(v, dict) else v
+        if not url:
+            continue
+        out.append({
+            "url": url,
+            "title": v.get("title") if isinstance(v, dict) else None,
+            "publisher": g(v, "publisher", "name") if isinstance(v, dict) else None,
+            "live": bool(v.get("live")) if isinstance(v, dict) else False,
+            "start": v.get("start_time") if isinstance(v, dict) else None,
+        })
+    return json.dumps(out) if out else None
+
+
+def _probability(p: Any) -> int | None:
+    try:
+        v = int(p)
+    except (TypeError, ValueError):
+        return None
+    return v if 0 <= v <= 100 else None  # LL2 uses -1/None for "unknown"
+
+
+def _float(v: Any) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def launch_row(
     launch: dict[str, Any],
     rocket_id: str | None,
@@ -201,6 +234,16 @@ def launch_row(
         "orbit_achieved": g(launch, "mission", "orbit", "name"),
         "video_url": _first_url(launch.get("vid_urls")),
         "article_url": _first_url(launch.get("info_urls")),
+        # Flight extras (see 23_launch_flight_details.sql).
+        "mission_patch_url": next((p.get("image_url") for p in launch.get("mission_patches") or [] if p.get("image_url")), None),
+        "image_url": g(launch, "image", "image_url") if isinstance(launch.get("image"), dict) else launch.get("image"),
+        "infographic_url": g(launch, "infographic", "image_url") if isinstance(launch.get("infographic"), dict) else launch.get("infographic"),
+        "flightclub_url": launch.get("flightclub_url") or None,
+        "webcasts": _webcasts(launch.get("vid_urls")),
+        "weather_probability": _probability(launch.get("probability")),
+        "weather_concerns": launch.get("weather_concerns") or None,
+        "pad_lat": _float(g(launch, "pad", "latitude")),
+        "pad_lng": _float(g(launch, "pad", "longitude")),
         # Launch ids are UUID strings in LL2 → stored in ll2_uuid (see 03_adjustments.sql).
         "ll2_uuid": launch.get("id"),
     }
