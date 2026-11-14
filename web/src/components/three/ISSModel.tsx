@@ -47,12 +47,13 @@ function SolarPanelBlanket({ position, width, length }: SolarPanelBlanketProps) 
   );
 }
 
-export default function ISSModel() {
+export default function ISSModel({ spin = true }: { spin?: boolean } = {}) {
   const groupRef = useRef<THREE.Group>(null);
 
-  // Slowly rotate the ISS model for a dynamic, realistic in-orbit look
+  // Slowly rotate the ISS model for a dynamic, realistic in-orbit look.
+  // spin={false} when the caller orients it (e.g. along its orbit on a globe).
   useFrame((_, delta) => {
-    if (groupRef.current) {
+    if (spin && groupRef.current) {
       groupRef.current.rotation.y += delta * 0.12;
     }
   });

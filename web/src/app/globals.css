@@ -453,6 +453,37 @@ body {
   to { transform: rotate(360deg); }
 }
 
+/* HUD motion vocabulary: a panel scans open top-down, its corner brackets
+   draw in, rows rise in sequence, and a "locked" dot pulses. */
+@keyframes hud-scan {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes hud-scanline {
+  from { top: 0; opacity: 1; }
+  to { top: 100%; opacity: 0; }
+}
+@keyframes hud-corner {
+  from { width: 0; height: 0; opacity: 0; }
+  to { width: 14px; height: 14px; opacity: 1; }
+}
+@keyframes hud-row {
+  from { opacity: 0; transform: translate3d(8px, 0, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes hud-word {
+  from { opacity: 0; filter: blur(3px); }
+  to { opacity: 1; filter: none; }
+}
+@keyframes hud-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+.hud-scan { animation: hud-scan 520ms var(--ease-out-expo) both; }
+.hud-row { animation: hud-row 420ms var(--ease-out-expo) both; animation-delay: calc(var(--i, 0) * 70ms + 260ms); }
+.hud-word { animation: hud-word 260ms ease-out both; animation-delay: calc(var(--i, 0) * 45ms + 700ms); }
+.hud-blink { animation: hud-blink 1.1s steps(2, jump-none) infinite; }
+
 /* People who ask the OS for less motion get none of the decorative kind. */
 @media (prefers-reduced-motion: reduce) {
   *,

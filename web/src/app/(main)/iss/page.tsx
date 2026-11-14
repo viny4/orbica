@@ -102,6 +102,10 @@ export default async function IssPage() {
             imageUrl={(sat?.image_url as string) ?? null}
             purpose={(sat?.purpose as string) ?? null}
             orbitType={(sat?.orbit_type as string) ?? null}
+            showModel={false}
+            allowFullscreen
+            satDetails
+            detailsHref={`/satellites/${ISS_SLUG}`}
           />
         </section>
         <section>
