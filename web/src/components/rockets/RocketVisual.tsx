@@ -17,9 +17,10 @@ const RocketViewer3D = dynamic(() => import("./RocketViewer3D"), {
   ssr: false,
   loading: () => <Placeholder label="Loading 3D model…" />,
 });
-const LaunchAnimation = dynamic(() => import("./LaunchAnimation"), {
+// 2D ascent display (SVG, no WebGL): loaded on demand like the 3D model.
+const LaunchSequence = dynamic(() => import("./LaunchSequence"), {
   ssr: false,
-  loading: () => <Placeholder label="Preparing launch…" aspect="aspect-[4/3]" />,
+  loading: () => <Placeholder label="Preparing launch…" aspect="aspect-[16/9]" />,
 });
 
 type Mode = "photo" | "model" | "launch";
@@ -31,8 +32,11 @@ export default function RocketVisual({
   spec,
   imageUrl,
   credit,
+  realEvents,
 }: {
   spec: RocketSpec;
+  /** A launch's recorded timeline: the ascent uses its real event times. */
+  realEvents?: { t: number; abbrev: string; description?: string | null }[];
   imageUrl?: string | null;
   /** Photo attribution, e.g. "SpaceX · CC BY-NC 2.0". */
   credit?: string | null;
@@ -68,9 +72,11 @@ export default function RocketVisual({
             </figcaption>
           )}
         </figure>
+      ) : mode === "launch" ? (
+        <LaunchSequence spec={spec} realEvents={realEvents} />
       ) : (
         <WebGLGuard fallback={<WebGLFallback className="aspect-square border border-line" label="3D model needs WebGL" />}>
-          {mode === "launch" ? <LaunchAnimation spec={spec} /> : <RocketViewer3D spec={spec} />}
+          <RocketViewer3D spec={spec} />
         </WebGLGuard>
       )}
 
