@@ -2,109 +2,118 @@ import Link from "next/link";
 import type { Metadata } from "next";
 export const runtime = "edge";
 
-import { api } from "@/lib/api";
+import { api, type Provider } from "@/lib/api";
 import { EmptyState, safe } from "@/components/EmptyState";
-import { PageHeader } from "@/components/ui";
-import { Flag } from "@/components/Flag";
+import { AgenciesExplorer } from "@/components/agencies/AgenciesExplorer";
 import { AgencyLogo } from "@/components/AgencyLogo";
-import { country } from "@/lib/flags";
 
 export const metadata: Metadata = {
   title: "Agencies — Orbica",
-  description: "Space agencies and launch operators worldwide, grouped by nation and ranked by launch activity.",
+  description: "Every organisation that has launched rockets to orbit since 1957: who flies now, who led each decade, and their launch records.",
 };
 
-export default async function AgenciesPage({ searchParams }: { searchParams: { sort?: string } }) {
-  const sort = searchParams.sort === "name" ? "name" : "launches";
-  const agencies = await safe(api.agencies(), []);
+const shortName = (p: Provider) => (p.name.length > 22 && p.abbrev ? p.abbrev : p.name);
 
-  // Group by nation, ordered by total launch activity.
-  const byCountry = new Map<string, { code: string; name: string; agencies: typeof agencies; total: number }>();
-  for (const a of agencies) {
-    const code = a.country_code && a.country_code !== "???" ? a.country_code : "OTHER";
-    const name = country(code)?.name ?? "Other / International";
-    if (!byCountry.has(code)) byCountry.set(code, { code, name, agencies: [], total: 0 });
-    const g = byCountry.get(code)!;
-    g.agencies.push(a);
-    g.total += a.total_launches ?? 0;
-  }
+// Who launches to space, then and now: one sentence on today, the leader of
+// every decade since Sputnik, then every provider (AgenciesExplorer).
+export default async function AgenciesPage() {
+  const data = await safe(api.agenciesOverview(), null);
+  const thisYear = new Date().getUTCFullYear();
 
-  const groups = [...byCountry.values()];
-  groups.sort(sort === "name" ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.total - a.total);
-  for (const g of groups) {
-    g.agencies.sort((a, b) =>
-      sort === "name" ? (a.abbrev || a.name).localeCompare(b.abbrev || b.name) : (b.total_launches ?? 0) - (a.total_launches ?? 0),
+  if (!data || data.providers.length === 0) {
+    return (
+      <div>
+        <p className="eyebrow">Launch providers</p>
+        <h1 className="mt-4 text-title font-light">Agencies</h1>
+        <div className="mt-10">
+          <EmptyState message="The agency directory is unavailable right now — please try again shortly." />
+        </div>
+      </div>
     );
   }
 
-  const sortLink = (key: "launches" | "name", label: string) => (
-    <Link
-      href={key === "launches" ? "/agencies" : "/agencies?sort=name"}
-      scroll={false}
-      aria-current={sort === key ? "page" : undefined}
-      className={`px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-colors ${
-        sort === key ? "bg-accent/15 text-accent" : "text-ink-3 hover:text-ink"
-      }`}
-    >
-      {label}
-    </Link>
-  );
+  const { providers } = data;
+  const recent = providers.filter((p) => p.last_12m > 0).sort((a, b) => b.last_12m - a.last_12m);
+  const recentTotal = recent.reduce((n, p) => n + p.last_12m, 0);
+  const lead = recent[0];
+  const leadShare = lead ? Math.round((lead.last_12m / recentTotal) * 100) : 0;
+
+  // The provider with the most launches in each decade.
+  const decades: { decade: number; p: Provider; n: number; share: number }[] = [];
+  for (let d = 1950; d <= thisYear; d += 10) {
+    let best: Provider | null = null;
+    let bestN = 0;
+    let total = 0;
+    for (const p of providers) {
+      let n = 0;
+      for (const [y, v] of Object.entries(p.years ?? {})) if (Number(y) >= d && Number(y) < d + 10) n += v;
+      total += n;
+      if (n > bestN) [best, bestN] = [p, n];
+    }
+    if (best && total) decades.push({ decade: d, p: best, n: bestN, share: Math.round((bestN / total) * 100) });
+  }
 
   return (
     <div>
-      <PageHeader
-        eyebrow="Operators · by nation"
-        title="Agencies"
-        meta={`${agencies.length} agencies across ${groups.length} nations`}
-        actions={
-          <div className="flex items-center gap-1 border border-line p-1" role="group" aria-label="Sort">
-            {sortLink("launches", "By launches")}
-            {sortLink("name", "A–Z")}
-          </div>
-        }
-      />
+      {/* ── Hero: today, in two sentences ──────────────────────────────── */}
+      <header>
+        <p className="eyebrow">Launch providers · since 1957</p>
+        <h1 className="mt-4 max-w-4xl text-[clamp(2rem,1.2rem+3vw,3.75rem)] font-light leading-[1.05] tracking-tight">
+          <span className="text-accent">{providers.length}</span> organisations have flown orbital rockets.
+        </h1>
+        {lead && (
+          <p className="mt-5 max-w-3xl text-lg font-light leading-relaxed text-ink-2 sm:text-xl">
+            In the last 12 months, {recent.length} of them launched {recentTotal.toLocaleString("en-US")} times.{" "}
+            <Link href={`/agencies/${lead.slug}`} className="text-ink underline decoration-line-strong underline-offset-4 hover:text-accent hover:decoration-accent">
+              {lead.name}
+            </Link>{" "}
+            flew {lead.last_12m} of them — {leadShare}%{leadShare > 50 ? ", more than everyone else combined" : ""}.
+          </p>
+        )}
+      </header>
 
-      {agencies.length === 0 ? (
-        <EmptyState message="The agency directory is unavailable right now — please try again shortly." />
-      ) : (
-        <div className="space-y-12">
-          {groups.map((g) => {
-            const isSoviet = g.code === "SUN";
-            return (
-              <section key={g.code} id={`nation-${g.code.toLowerCase()}`} className="scroll-mt-24">
-                <div className={`mb-5 flex items-center gap-4 border-b pb-3 ${isSoviet ? "border-danger/30" : "border-line"}`}>
-                  <Flag code={g.code} className="h-7 w-10 rounded-sm" />
-                  <h2 className={`text-lg font-light uppercase tracking-[0.18em] ${isSoviet ? "text-danger" : ""}`}>{g.name}</h2>
-                  <span className={`ml-auto font-mono text-[11px] uppercase tracking-[0.2em] ${isSoviet ? "text-danger/60" : "text-ink-4"}`}>
-                    {g.agencies.length} {g.agencies.length === 1 ? "agency" : "agencies"} · {g.total.toLocaleString("en-US")} launches
+      {/* ── Who led each decade ────────────────────────────────────────── */}
+      <section className="mt-12" aria-labelledby="leaders-title">
+        <h2 id="leaders-title" className="font-mono text-[11px] uppercase tracking-[0.28em] text-ink-3">Who led each decade</h2>
+        <ol className="mt-4 grid grid-cols-2 gap-px border border-line bg-line sm:grid-cols-4 lg:grid-cols-8">
+          {decades.map(({ decade, p, n, share }) => (
+            <li key={decade} className="bg-void">
+              <Link href={`/agencies/${p.slug}`} className="group flex h-full flex-col gap-3 p-4 transition-colors hover:bg-surface">
+                <span className="font-mono text-xs text-ink-4">{decade}s</span>
+                <AgencyLogo src={p.logo_url} name={p.name} className="h-9 w-9" />
+                <span className="text-sm leading-snug text-ink group-hover:text-accent" title={p.name}>{shortName(p)}</span>
+                <span className="mt-auto font-mono text-[10px] uppercase tracking-[0.14em] text-ink-4">
+                  <span className="text-ink-2">{share}%</span> · {n.toLocaleString("en-US")} launches
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {/* ── Today's top 8, as bars ─────────────────────────────────────── */}
+      {recent.length > 0 && (
+        <section className="mt-12" aria-labelledby="now-title">
+          <h2 id="now-title" className="font-mono text-[11px] uppercase tracking-[0.28em] text-ink-3">The last 12 months</h2>
+          <ul className="mt-4 grid gap-x-10 gap-y-2 md:grid-cols-2">
+            {recent.slice(0, 8).map((p) => (
+              <li key={p.id}>
+                <Link href={`/agencies/${p.slug}`} className="group block">
+                  <span className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="truncate text-ink-2 group-hover:text-accent" title={p.name}>{p.name}</span>
+                    <span className="font-mono tabular-nums text-ink-3">{p.last_12m}</span>
                   </span>
-                </div>
-                <div className="tile-grid sm:grid-cols-2 lg:grid-cols-3">
-                  {g.agencies.map((a) => (
-                    <Link
-                      key={a.id}
-                      href={`/agencies/${a.slug}`}
-                      className={`tile group flex items-center gap-3 p-4 ${isSoviet ? "!bg-[#140808] hover:!bg-[#220c0c]" : ""}`}
-                    >
-                      <div className="relative shrink-0">
-                        <AgencyLogo src={a.logo_url} name={a.name} className="h-12 w-12" />
-                        <Flag code={a.country_code} className="absolute -bottom-1 -right-1 h-3 w-4 rounded-[2px] ring-1 ring-surface" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className={`truncate font-light transition-colors ${isSoviet ? "group-hover:text-danger" : "group-hover:text-accent"}`}>
-                          {a.abbrev || a.name}
-                        </div>
-                        <div className="truncate font-mono text-[11px] uppercase tracking-wide text-ink-4">{a.agency_type ?? "agency"}</div>
-                      </div>
-                      <div className="font-mono text-lg font-light tabular-nums text-ink-2">{a.total_launches}</div>
-                    </Link>
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-        </div>
+                  <span className="mt-1 block h-1.5 bg-line">
+                    <span className="block h-full bg-accent-blue/75 transition-colors group-hover:bg-accent" style={{ width: `${(p.last_12m / recent[0].last_12m) * 100}%` }} />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
+
+      <AgenciesExplorer data={data} thisYear={thisYear} />
     </div>
   );
 }
