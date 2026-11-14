@@ -3,8 +3,13 @@ import * as satellite from "satellite.js";
 // Scene units: Earth rendered at radius EARTH_R; 1 unit = EARTH_KM/EARTH_R km.
 export const EARTH_R = 2;
 export const EARTH_KM = 6371;
-// Texture alignment nudge so continents sit under the right lat/lng.
-export const EARTH_ROTATION_Y = -Math.PI / 2;
+// Rotation applied to the Earth mesh. Must be 0: three.js's SphereGeometry
+// already maps an equirectangular texture so that texture longitude L sits at
+// world longitude L, which is exactly what latLngAltToVec3 produces. The old
+// value of -PI/2 shifted the picture so texture longitude L appeared at L - 90°,
+// leaving every marker, label and satellite drawn ~90° from the real place
+// beneath it (e.g. the tracker's "UNITED STATES" label sat over Africa).
+export const EARTH_ROTATION_Y = 0;
 
 export type Vec3 = [number, number, number];
 
