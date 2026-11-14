@@ -9,6 +9,7 @@ export type NavEntry =
 export const NAV: NavEntry[] = [
   { label: "ISS Live", href: "/iss" },
   { label: "Track", href: "/track" },
+  { label: "Your sky", href: "/sky" },
   {
     label: "Encyclopedia",
     items: [

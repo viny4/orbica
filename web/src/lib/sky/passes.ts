@@ -36,6 +36,9 @@ export interface Pass {
   id: string; // `${norad}-${unix seconds of closest approach}` (stable, shareable)
   sat: SkySat;
   t: number; // closest approach, epoch ms
+  subLat: number; // satellite's ground point at closest approach
+  subLng: number;
+  azimuthDeg: number; // compass direction from the place towards that ground point
   distKm: number; // ground distance from the place to the satellite's ground point
   altKm: number;
   offNadirDeg: number; // camera tilt needed to see the place
@@ -105,6 +108,9 @@ function describe(sat: SkySat, place: Place, p: SubPoint): Pass {
     id: `${sat.norad}-${Math.round(p.t / 1000)}`,
     sat,
     t: p.t,
+    subLat: p.lat,
+    subLng: p.lng,
+    azimuthDeg: bearing(place.lat, place.lng, p.lat, p.lng),
     distKm,
     altKm: p.altKm,
     offNadirDeg: offNadirDeg(gamma, p.altKm),
