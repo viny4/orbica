@@ -18,16 +18,17 @@ test("rocket detail renders specs and an interactive 3D model", async ({ page })
 
 test("live tracker renders the globe and connects to the WebSocket stream", async ({ page }) => {
   await page.goto("/track");
-  await expect(page.getByRole("heading", { name: /Live Tracker/i })).toBeVisible();
+  // The full-screen HUD carries the visible title; the h1 is for search engines.
+  await expect(page.getByRole("heading", { name: /Live (satellite )?tracker/i })).toBeAttached();
   // the 3D globe
   await expect(page.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
-  // WS connected → the sidebar shows "<N> live"
-  await expect(page.getByText(/\d[\d,]*\s*live/i).first()).toBeVisible({ timeout: 30_000 });
+  // Stream connected → the HUD shows "<N> objects live"
+  await expect(page.getByText(/\d[\d,]*\s*(objects\s+)?live/i).first()).toBeVisible({ timeout: 30_000 });
 });
 
 test("search-to-track finds a satellite and enables Ride Along", async ({ page }) => {
   await page.goto("/track");
-  await page.getByText(/\d[\d,]*\s*live/i).first().waitFor({ timeout: 30_000 });
+  await page.getByText(/\d[\d,]*\s*(objects\s+)?live/i).first().waitFor({ timeout: 30_000 });
 
   await page.getByPlaceholder(/Track a satellite/i).fill("STARLINK");
   const firstResult = page.locator("ul li button").first();
