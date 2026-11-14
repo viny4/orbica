@@ -3,8 +3,9 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { api } from "@/lib/api";
 import { safe } from "@/components/EmptyState";
-import { PageHeader } from "@/components/ui";
 import LaunchFeed from "@/components/timeline/LaunchFeed";
+import { YearStory } from "@/components/timeline/YearStory";
+import { eraOf } from "@/components/timeline/eras";
 
 export const runtime = "edge";
 
@@ -30,52 +31,58 @@ export async function generateMetadata({ params }: { params: { year: string } })
   };
 }
 
+// A year as a story: the giant year and its era, one sentence on what kind of
+// year it was, then the calendar / who flew / first flights / failures and
+// the month-by-month list (YearStory). Falls back to the plain infinite list
+// if the one-call year RPC is unavailable.
 export default async function YearPage({ params }: { params: { year: string } }) {
   const year = parseYear(params.year);
   if (year === null) notFound();
 
-  // Totals come from the cached year rollup — the list itself streams in.
-  const years = await safe(api.timelineYears(), []);
-  const summary = years.find((y) => y.launch_year === year);
-  const total = summary?.total_launches ?? 0;
-  const known = new Set(years.map((y) => y.launch_year));
-  const prev = known.has(year - 1) ? year - 1 : null;
-  const next = known.has(year + 1) ? year + 1 : null;
+  const story = await safe(api.yearStory(year), null);
+  const first = story?.first_year ?? FIRST_YEAR;
+  const last = story?.last_year ?? new Date().getUTCFullYear();
+  const prev = year > first ? year - 1 : null;
+  const next = year < last ? year + 1 : null;
+  const era = eraOf(year);
 
   return (
     <div>
-      <PageHeader
-        eyebrow="Launch year"
-        title={String(year)}
-        back={{ href: "/timeline", label: "Timeline" }}
-        meta={
-          summary ? (
-            <span className="flex flex-wrap gap-x-6 gap-y-1 font-mono">
-              <span><span className="text-ink">{total}</span> launch{total === 1 ? "" : "es"}</span>
-              <span><span className="text-success">{summary.successes}</span> successful</span>
-              {summary.failures > 0 && <span><span className="text-danger">{summary.failures}</span> failed</span>}
-              <span>{summary.agencies_active} agencies</span>
-            </span>
-          ) : undefined
-        }
-        actions={
-          <div className="flex gap-2">
-            {prev && (
-              <Link href={`/timeline/${prev}`} className="btn btn-secondary" aria-label={`Previous year, ${prev}`}>
-                ← {prev}
-              </Link>
-            )}
-            {next && (
-              <Link href={`/timeline/${next}`} className="btn btn-secondary" aria-label={`Next year, ${next}`}>
-                {next} →
-              </Link>
-            )}
-          </div>
-        }
-      />
-      {/* Keyed so prev/next navigation starts a fresh feed instead of
-          appending the new year's launches to the old year's list. */}
-      <LaunchFeed key={year} year={year} />
+      <Link href="/timeline" className="font-mono text-[10px] uppercase tracking-[0.22em] text-ink-3 hover:text-ink">
+        ← Timeline
+      </Link>
+
+      <header className="mt-6 flex flex-wrap items-end justify-between gap-6">
+        <div>
+          {era && (
+            <Link href={`/timeline#d${Math.floor(year / 10) * 10}`} className="eyebrow hover:underline">
+              {Math.floor(year / 10) * 10}s · {era.title}
+            </Link>
+          )}
+          <h1 className="mt-2 font-mono text-[clamp(4.5rem,3rem+9vw,10rem)] font-extralight leading-[0.9] tracking-tighter text-ink">{year}</h1>
+        </div>
+        <nav aria-label="Other years" className="flex gap-2">
+          {prev && (
+            <Link href={`/timeline/${prev}`} className="btn btn-secondary" aria-label={`Previous year, ${prev}`}>
+              ← {prev}
+            </Link>
+          )}
+          {next && (
+            <Link href={`/timeline/${next}`} className="btn btn-secondary" aria-label={`Next year, ${next}`}>
+              {next} →
+            </Link>
+          )}
+        </nav>
+      </header>
+
+      {story && story.launches.length > 0 ? (
+        <YearStory key={year} story={story} />
+      ) : (
+        <div className="mt-10">
+          {/* Keyed so prev/next navigation starts a fresh feed. */}
+          <LaunchFeed key={year} year={year} />
+        </div>
+      )}
     </div>
   );
 }
