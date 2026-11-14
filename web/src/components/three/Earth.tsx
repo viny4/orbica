@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useEffect } from "react";
+import { useMemo, useRef, useState, useEffect } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { EARTH_R, EARTH_ROTATION_Y } from "./geo";
@@ -26,10 +26,14 @@ const AtmosphereShader = {
       // Rim-only glow so the atmosphere rims the limb instead of washing over the globe.
       float rim = pow(1.0 - ndv, 3.0);
       // Brighter on the sunlit limb.
-      float sunDot = max(0.0, dot(normalize(vWorldPos), uSunDir));
-      float sunlit = 0.5 + 0.9 * smoothstep(-0.3, 0.5, sunDot);
-      float pulse = 1.0 + sin(uTime * 0.5) * 0.05;
-      gl_FragColor = vec4(0.25, 0.55, 1.0, 1.0) * rim * sunlit * pulse;
+      float sunDot = dot(normalize(vWorldPos), uSunDir);
+      float day = smoothstep(-0.25, 0.45, sunDot);
+      // Sunset band: a warm glow where day turns to night.
+      float dusk = exp(-pow(sunDot * 4.0, 2.0));
+      vec3 sky = mix(vec3(0.10, 0.18, 0.45), vec3(0.35, 0.62, 1.0), day);
+      vec3 col = sky + vec3(1.0, 0.45, 0.25) * dusk * 0.55;
+      float strength = 0.35 + 0.95 * day + 0.4 * dusk;
+      gl_FragColor = vec4(col, 1.0) * rim * strength;
     }
   `,
   uniforms: {
@@ -56,14 +60,16 @@ const CloudShader = {
     uniform vec3 uSunDir;
     void main() {
       // Animate clouds slowly
-      vec2 uv = vUv + vec2(uTime * 0.0001, uTime * 0.00005);
+      vec2 uv = vUv + vec2(uTime * 0.00008, 0.0);
       float cloud = texture2D(uCloudMap, uv).r;
-      // Keep only the thickest cloud tops so continents read through.
-      float alpha = smoothstep(0.74, 1.0, cloud);
-      // Clouds are lit by the Sun, so they vanish on the night side.
+      // Soft coverage: thin cloud stays translucent so land still reads.
+      float alpha = smoothstep(0.18, 0.85, cloud);
+      // Lit by the Sun: bright on the day side, gone at night, a little
+      // grey-blue in the shaded part near the terminator.
       float sunDot = dot(normalize(vWorldNormal), normalize(uSunDir));
-      float lit = smoothstep(-0.15, 0.4, sunDot);
-      gl_FragColor = vec4(vec3(1.0), alpha * 0.22 * lit);
+      float lit = smoothstep(-0.12, 0.35, sunDot);
+      vec3 col = mix(vec3(0.62, 0.68, 0.78), vec3(1.0), smoothstep(0.0, 0.5, sunDot));
+      gl_FragColor = vec4(col, alpha * 0.72 * lit);
     }
   `,
   uniforms: {
@@ -95,7 +101,7 @@ const NightLightsShader = {
       float sunDot = dot(normalize(vWorldNormal), normalize(uSunDir));
       float night = smoothstep(-0.05, 0.35, -sunDot);
       vec3 lights = texture2D(uNightMap, vUv).rgb;
-      lights *= 0.8;
+      lights *= vec3(1.15, 0.95, 0.72);
       gl_FragColor = vec4(lights, night);
     }
   `,
@@ -117,6 +123,31 @@ type EarthTextures = {
   night: THREE.Texture | null;
   clouds: THREE.Texture | null;
 };
+// Lat/long lines every 30°, just above the surface.
+function Graticule() {
+  const geom = useMemo(() => {
+    const pts: number[] = [];
+    const r = EARTH_R * 1.002;
+    const v = (lat: number, lng: number) => {
+      const phi = ((90 - lat) * Math.PI) / 180;
+      const th = ((lng + 180) * Math.PI) / 180;
+      return [-(r * Math.sin(phi) * Math.cos(th)), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(th)];
+    };
+    for (let lat = -60; lat <= 60; lat += 30)
+      for (let lng = -180; lng < 180; lng += 3) pts.push(...v(lat, lng), ...v(lat, lng + 3));
+    for (let lng = -180; lng < 180; lng += 30)
+      for (let lat = -87; lat < 87; lat += 3) pts.push(...v(lat, lng), ...v(lat + 3, lng));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    return g;
+  }, []);
+  return (
+    <lineSegments geometry={geom}>
+      <lineBasicMaterial color="#9fb8d8" transparent opacity={0.07} depthWrite={false} />
+    </lineSegments>
+  );
+}
+
 let earthTextureCache: EarthTextures | null = null;
 let earthTexturePromise: Promise<EarthTextures> | null = null;
 
@@ -125,8 +156,9 @@ function loadEarthTextures(): Promise<EarthTextures> {
   if (earthTexturePromise) return earthTexturePromise;
   const loader = new THREE.TextureLoader();
   // Bump when the texture assets are replaced so browsers pick up the new files.
-  const TEX_VERSION = "2";
-  const load = (path: string) =>
+  // v3 (2026-11): Solar System Scope set, 3840x1920, CC BY 4.0 (credited in the footer).
+  const TEX_VERSION = "3";
+  const load = (path: string, color = true) =>
     new Promise<THREE.Texture | null>((resolve) => {
       loader.load(
         `${path}?v=${TEX_VERSION}`,
@@ -134,7 +166,7 @@ function loadEarthTextures(): Promise<EarthTextures> {
           tex.wrapS = THREE.RepeatWrapping;
           tex.wrapT = THREE.RepeatWrapping;
           tex.anisotropy = 8;
-          tex.colorSpace = THREE.SRGBColorSpace;
+          if (color) tex.colorSpace = THREE.SRGBColorSpace;
           resolve(tex);
         },
         undefined,
@@ -143,8 +175,8 @@ function loadEarthTextures(): Promise<EarthTextures> {
     });
   earthTexturePromise = Promise.all([
     load("/textures/earth_day.jpg"),
-    load("/textures/earth_normal.jpg"),
-    load("/textures/earth_specular.jpg"),
+    load("/textures/earth_normal.jpg", false),
+    load("/textures/earth_specular.jpg", false),
     load("/textures/earth_night.jpg"),
     load("/textures/earth_clouds.jpg"),
   ]).then(([day, normal, specular, night, clouds]) => {
@@ -211,8 +243,8 @@ export function Earth({
             map={day}
             normalMap={normal}
             specularMap={specular}
-            specular={new THREE.Color("#223355")}
-            shininess={12}
+            specular={new THREE.Color("#5a7aa6")}
+            shininess={26}
           />
         </mesh>
       )}
@@ -246,11 +278,9 @@ export function Earth({
         </mesh>
       )}
 
-      {/* High-tech tactical grid wireframe */}
-      <mesh scale={1.002}>
-        <sphereGeometry args={[EARTH_R, 36, 36]} />
-        <meshBasicMaterial color="#4f75ff" wireframe transparent opacity={0.06} />
-      </mesh>
+      {/* Faint graticule: parallels and meridians every 30°. The old triangle
+          wireframe drew diagonal "X" marks across the whole globe. */}
+      <Graticule />
 
       {/* Upgraded atmosphere glow with sun interaction */}
       {showAtmosphere && (

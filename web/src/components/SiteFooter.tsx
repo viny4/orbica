@@ -88,7 +88,15 @@ export default function SiteFooter() {
                 {i < SOURCES.length - 1 ? " · " : ""}
               </span>
             ))}
-            . Images remain the property of their credited owners.
+            . Earth textures:{" "}
+            <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-ink-2 hover:underline">
+              Solar System Scope
+            </a>{" "}
+            (
+            <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-ink-2 hover:underline">
+              CC BY 4.0
+            </a>
+            ). Images remain the property of their credited owners.
           </p>
           <p className="shrink-0 font-mono uppercase tracking-[0.2em]">© {new Date().getFullYear()} Orbica</p>
         </div>
