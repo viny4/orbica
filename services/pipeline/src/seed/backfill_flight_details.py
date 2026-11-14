@@ -51,7 +51,19 @@ def main() -> None:
             launches = data.get("results", [])
             if not launches:
                 break
-            _added, _updated, details = hs.store_launch_batch(launches, rocket_by, agency_by, site_by)
+            # A dropped database connection (e.g. the machine slept and the
+            # server closed the idle socket) shouldn't end the run: the pool
+            # discards the broken connection, so retrying gets a fresh one.
+            for attempt in range(3):
+                try:
+                    _added, _updated, details = hs.store_launch_batch(launches, rocket_by, agency_by, site_by)
+                    break
+                except Exception as exc:
+                    if attempt == 2:
+                        log.error("storing offset %d failed (%s); resume with --offset %d", offset, exc, offset)
+                        return
+                    log.warning("storing offset %d failed (%s); retrying in 15s", offset, exc)
+                    time.sleep(15)
             totals["launches"] += len(launches)
             totals["timeline_events"] += details["timeline_events"]
             totals["boosters"] += details["boosters"]
