@@ -45,10 +45,12 @@ export function route(path: string): { fn: string; args: Record<string, unknown>
     case "timeline":
       if (b === "years" && c) return { fn: "api_timeline_year", args: { p1: int(c, 0), p2: int(q.get("limit"), 30), p3: int(q.get("offset"), 0) } };
       if (b === "years") return { fn: "api_timeline_years", args: {} };
+      if (b === "story" && c) return { fn: "api_year_story", args: { p1: int(c, 0) } };
       if (b === "on-this-day") return { fn: "api_timeline_on_this_day", args: { p1: int(q.get("limit"), 10) } };
       return null;
 
     case "agencies":
+      if (b === "overview") return { fn: "api_agencies_overview", args: {} };
       return b ? { fn: "api_get_agency", args: { p1: b } } : { fn: "api_list_agencies", args: {} };
 
     case "rockets":
@@ -104,6 +106,10 @@ export function route(path: string): { fn: string; args: Record<string, unknown>
 
     case "stats":
       return b === "overview" ? { fn: "api_stats_overview", args: {} } : null;
+
+    // Everything the homepage shows, in one call (see 24_api_home_briefing.sql).
+    case "home":
+      return b === "briefing" ? { fn: "api_home_briefing", args: {} } : null;
 
     // Public pipeline freshness (last run + per-job last success). Newer than
     // the other functions — callers fall back to the REST API when a database

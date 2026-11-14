@@ -129,6 +129,36 @@ export interface YearSummary {
   agencies_active: number;
 }
 
+/** One year, whole: every launch (scheduled ones too) for the year page. */
+export interface YearStory {
+  year: number;
+  launches: YearLaunch[];
+  /** Launches flown the year before, for "x% more than last year". */
+  prev_flown: number;
+  first_year: number;
+  last_year: number;
+}
+
+export interface YearLaunch {
+  id: string;
+  name: string;
+  mission_name: string | null;
+  launch_time: string;
+  outcome: string;
+  mission_patch_url: string | null;
+  failure_reason: string | null;
+  orbit_achieved: string | null;
+  rocket_name: string | null;
+  rocket_slug: string | null;
+  agency_name: string | null;
+  agency_abbrev: string | null;
+  agency_slug: string | null;
+  country_code: string | null;
+  pad_name: string | null;
+  /** The vehicle's first-ever flight. */
+  debut: boolean;
+}
+
 export interface LaunchRow {
   id: string;
   name: string;
@@ -157,6 +187,25 @@ export interface Agency {
   agency_type: string | null;
   total_launches: number;
   logo_url: string | null;
+}
+
+/** A launch provider with its record and launches per year (keys are years). */
+export interface Provider extends Agency {
+  founding_year: number | null;
+  flown: number;
+  successes: number;
+  failures: number;
+  first_year: number;
+  last_year: number;
+  last_12m: number;
+  upcoming: number;
+  years: Record<string, number> | null;
+}
+
+export interface AgenciesOverview {
+  providers: Provider[];
+  /** Directory entries that have never launched (operators, manufacturers…). */
+  others: Omit<Agency, "total_launches">[];
 }
 
 export interface Rocket {
@@ -245,6 +294,32 @@ export interface Overview {
 // and NOAA feeds (see lib/intel.ts for how the UI bands and words them).
 
 /** Two catalogued objects passing close, from the conjunction screen. */
+/** The homepage's live stories (api_home_briefing). */
+export interface HomeBriefing {
+  live_objects: number;
+  next_launch: {
+    id: string; name: string; mission_name: string | null; launch_time: string; mission_patch_url: string | null;
+    pad_lat: number | null; pad_lng: number | null; weather_probability: number | null;
+    rocket_name: string | null; pad_name: string | null; agency_name: string | null;
+  } | null;
+  conjunction: {
+    sat_a_name: string; sat_b_name: string; sat_a_slug: string | null; sat_b_slug: string | null;
+    norad_a: number | null; norad_b: number | null; tca: string; miss_km: number; rel_speed_kms: number;
+  } | null;
+  reentry: { name: string; slug: string | null; norad_id: number | null; perigee_km: number; est_days: number | null } | null;
+  featured_flight: {
+    id: string; name: string; mission_name: string | null; launch_time: string; mission_patch_url: string | null; outcome: string;
+    rocket: { name: string; height_m: number | null; diameter_m: number | null; stages: number | null; thrust_kn: number | null; reusable: boolean | null };
+    timeline: { t: number; abbrev: string; description: string | null }[] | null;
+    /** A YouTube webcast; liftoff_s = seconds into the video where lift-off falls (estimated from the stream's logged start). */
+    video: { url: string; title: string | null; liftoff_s: number } | null;
+  } | null;
+  on_this_day: {
+    id: string; name: string; mission_name: string | null; launch_time: string; launch_year: number; outcome: string;
+    mission_patch_url: string | null; mission_description: string | null; rocket_name: string | null; agency_name: string | null;
+  }[];
+}
+
 export interface Conjunction {
   sat_a_name: string;
   sat_b_name: string;
@@ -296,9 +371,11 @@ export const api = {
   intelReentries: () => get<Reentry[]>("/intel/reentries", 300),
   onThisDay: (limit = 10) => get<LaunchRow[]>(`/timeline/on-this-day?limit=${limit}`, 3600),
   timelineYear: (year: number) => get<LaunchRow[]>(`/timeline/years/${year}`),
+  yearStory: (year: number) => get<YearStory | null>(`/timeline/story/${year}`, 900),
   upcoming: (limit = 4) => get<LaunchRow[]>(`/launches/upcoming?limit=${limit}`, 60),
   failures: (limit = 100, offset = 0) => get<LaunchRow[]>(`/launches/failures?limit=${limit}&offset=${offset}`, 60),
   agencies: () => get<Agency[]>("/agencies"),
+  agenciesOverview: () => get<AgenciesOverview | null>("/agencies/overview", 1800),
   agency: (id: string) => getOne<Record<string, any>>(`/agencies/${id}`),
   rockets: (q = "") =>
     get<Rocket[]>(`/rockets?limit=1000${q ? `&q=${encodeURIComponent(q)}` : ""}`),
@@ -316,6 +393,7 @@ export const api = {
   constellations: () => get<{ name: string; count: number }[]>("/constellations"),
   syncLogs: (limit = 50) => get<SyncLog[]>(`/sync-logs?limit=${limit}`, 5),
   stats: () => get<Overview | null>("/stats/overview", 300),
+  homeBriefing: () => get<HomeBriefing | null>("/home/briefing", 120),
   search: (q: string) => get<{ kind: "rocket" | "satellite" | "agency"; slug: string; name: string }[]>(`/search?q=${encodeURIComponent(q)}`, 300),
   /**
    * Freshness for the "data refreshed" indicator. Decorative, so it gets a
