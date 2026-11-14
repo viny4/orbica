@@ -123,7 +123,15 @@ function Booster({ cfg, a, highlight }: { cfg: RocketConfig; a: number; highligh
   );
 }
 
-function Rocket({ cfg, highlightStage }: { cfg: RocketConfig; highlightStage: number | null }) {
+function Rocket({
+  cfg,
+  highlightStage,
+  onStageClick,
+}: {
+  cfg: RocketConfig;
+  highlightStage: number | null;
+  onStageClick: (i: number) => void;
+}) {
   const r = cfg.diameter / 2;
   const scale = 11 / cfg.height;
   const bodyH = cfg.height * 0.82;
@@ -152,7 +160,21 @@ function Rocket({ cfg, highlightStage }: { cfg: RocketConfig; highlightStage: nu
       {stages.map((s) => {
         const active = highlightStage === s.idx;
         return (
-          <mesh key={s.idx} position={[0, s.y, 0]} castShadow>
+          <mesh
+            key={s.idx}
+            position={[0, s.y, 0]}
+            castShadow
+            onClick={(e) => {
+              if (e.delta > 5) return; // a drag to rotate, not a click
+              e.stopPropagation();
+              onStageClick(s.idx);
+            }}
+            onPointerOver={(e) => {
+              e.stopPropagation();
+              document.body.style.cursor = "pointer";
+            }}
+            onPointerOut={() => (document.body.style.cursor = "")}
+          >
             <cylinderGeometry args={[s.r, s.r * 1.02, s.h, 48]} />
             <meshStandardMaterial
               color={active ? PALETTE.coral : s.color}
@@ -184,7 +206,12 @@ function Rocket({ cfg, highlightStage }: { cfg: RocketConfig; highlightStage: nu
 
 export default function RocketViewer3D({ spec }: { spec: RocketSpec }) {
   const cfg = useMemo(() => deriveConfig(spec), [spec]);
-  const [highlightStage, setHighlightStage] = useState<number | null>(null);
+  // A clicked stage stays selected (click again to clear); hovering a button
+  // previews another one without losing the selection.
+  const [selected, setSelected] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<number | null>(null);
+  const highlightStage = hovered ?? selected;
+  const toggle = (i: number) => setSelected((v) => (v === i ? null : i));
   const { ref, inView, armed } = useInView<HTMLDivElement>();
 
   return (
@@ -210,9 +237,9 @@ export default function RocketViewer3D({ spec }: { spec: RocketSpec }) {
           <directionalLight position={[10, 16, 10]} intensity={1.7} color="#fff8f0" castShadow />
           <directionalLight position={[-8, 4, -6]} intensity={0.4} color="#c2cad6" />
           <Suspense fallback={<Html center>Loading…</Html>}>
-            <Rocket cfg={cfg} highlightStage={highlightStage} />
+            <Rocket cfg={cfg} highlightStage={highlightStage} onStageClick={toggle} />
           </Suspense>
-          <OrbitControls enablePan={false} minDistance={7} maxDistance={32} autoRotate autoRotateSpeed={0.6} />
+          <OrbitControls enablePan={false} minDistance={7} maxDistance={32} autoRotate={selected == null} autoRotateSpeed={0.6} />
           <gridHelper args={[50, 50, "#16203a", "#0b1020"]} position={[0, -5.5, 0]} />
         </Canvas>
       ) : (
@@ -225,12 +252,17 @@ export default function RocketViewer3D({ spec }: { spec: RocketSpec }) {
         {Array.from({ length: cfg.stages }, (_, i) => (
           <button
             key={i}
-            onMouseEnter={() => setHighlightStage(i)}
-            onMouseLeave={() => setHighlightStage(null)}
+            type="button"
+            onClick={() => toggle(i)}
+            onPointerEnter={(e) => e.pointerType === "mouse" && setHovered(i)}
+            onPointerLeave={() => setHovered(null)}
+            aria-pressed={selected === i}
             className={`text-[10px] tracking-[0.15em] uppercase px-2.5 py-1 border transition-colors ${
-              highlightStage === i
-                ? "border-accent text-accent"
-                : "border-line-strong text-ink-3 hover:text-white"
+              selected === i
+                ? "border-accent bg-accent text-void"
+                : highlightStage === i
+                  ? "border-accent text-accent"
+                  : "border-line-strong bg-void/40 text-ink-3 hover:text-white"
             }`}
           >
             Stage {i + 1}

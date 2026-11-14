@@ -17,11 +17,12 @@ const RocketViewer3D = dynamic(() => import("./RocketViewer3D"), {
   ssr: false,
   loading: () => <Placeholder label="Loading 3D model…" />,
 });
-// 2D ascent display (SVG, no WebGL): loaded on demand like the 3D model.
-const LaunchSequence = dynamic(() => import("./LaunchSequence"), {
-  ssr: false,
-  loading: () => <Placeholder label="Preparing launch…" aspect="aspect-[16/9]" />,
-});
+// 2D ascent display (SVG, no WebGL) — turned off for now; the "▶ Launch" tab
+// is commented out below. Uncomment these three places to bring it back.
+// const LaunchSequence = dynamic(() => import("./LaunchSequence"), {
+//   ssr: false,
+//   loading: () => <Placeholder label="Preparing launch…" aspect="aspect-[16/9]" />,
+// });
 
 type Mode = "photo" | "model" | "launch";
 
@@ -47,7 +48,7 @@ export default function RocketVisual({
   const tabs: [Mode, string][] = [
     ...(photoOk ? ([["photo", "Photo"]] as [Mode, string][]) : []),
     ["model", "3D Model"],
-    ["launch", "▶ Launch"],
+    // ["launch", "▶ Launch"],
   ];
 
   return (
@@ -72,9 +73,9 @@ export default function RocketVisual({
             </figcaption>
           )}
         </figure>
-      ) : mode === "launch" ? (
+      ) : /* mode === "launch" ? (
         <LaunchSequence spec={spec} realEvents={realEvents} />
-      ) : (
+      ) : */ (
         <WebGLGuard fallback={<WebGLFallback className="aspect-square border border-line" label="3D model needs WebGL" />}>
           <RocketViewer3D spec={spec} />
         </WebGLGuard>
