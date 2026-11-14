@@ -2,17 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import dynamic from "next/dynamic";
+import { lazyClient } from "@/lib/lazyClient";
 import Link from "next/link";
 import { Chip } from "@/components/ui";
 import { WebGLGuard, WebGLFallback } from "@/components/three/WebGLGuard";
 
-const RocketViewer3D = dynamic(() => import("@/components/rockets/RocketViewer3D"), {
-  ssr: false,
-  loading: () => (
+// Plain import() after mount, not next/dynamic ssr:false (see lib/lazyClient).
+const RocketViewer3D = lazyClient(() => import("@/components/rockets/RocketViewer3D"), () => (
     <div className="grid aspect-[2/3] w-full place-items-center font-mono text-[11px] uppercase tracking-widest text-ink-4">Loading 3D model…</div>
-  ),
-});
+  ));
 
 export interface RocketOption {
   slug: string;

@@ -1,19 +1,17 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import dynamic from "next/dynamic";
+import { lazyClient } from "@/lib/lazyClient";
 import Link from "next/link";
 import { type Satellite } from "@/lib/api";
 import { WebGLGuard, WebGLFallback } from "@/components/three/WebGLGuard";
 
-const ConstellationGlobe = dynamic(() => import("@/components/three/ConstellationGlobe"), {
-  ssr: false,
-  loading: () => (
+// Plain import() after mount, not next/dynamic ssr:false (see lib/lazyClient).
+const ConstellationGlobe = lazyClient(() => import("@/components/three/ConstellationGlobe"), () => (
     <div className="grid h-full w-full place-items-center border border-line bg-white/[0.01] font-mono text-[11px] uppercase tracking-widest text-ink-4">
       Loading 3D space scene…
     </div>
-  ),
-});
+  ));
 
 interface Stats {
   total: number;
