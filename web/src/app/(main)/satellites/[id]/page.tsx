@@ -4,11 +4,12 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { api } from "@/lib/api";
 import { safe } from "@/components/EmptyState";
-import { PageHeader, Chip, SpecList } from "@/components/ui";
+import { Chip, SpecList } from "@/components/ui";
 import { News } from "@/components/News";
 import { JsonLd, breadcrumbSchema } from "@/components/JsonLd";
 import { Flag } from "@/components/Flag";
 import SatelliteVisual from "@/components/satellites/SatelliteVisual";
+import { DossierPanel, DossierStat, MissionTimeline, summarySentence } from "@/components/satellites/Dossier";
 
 export const runtime = "edge";
 
@@ -201,6 +202,22 @@ export default async function SatelliteDetailPage({ params }: { params: { id: st
   const statusLabel = OPS[sat.ops_status] ?? sat.status ?? "unknown";
   const active = sat.status === "active" || sat.ops_status === "+";
 
+  // Headline numbers and the story sentence, all from fields we hold.
+  const launchDateText = launch?.launch_time ? fmtDate(launch.launch_time) : fmtDate(sat.launch_date);
+  const story = summarySentence(sat, {
+    rocket: launch?.rocket_name ?? null,
+    site: site?.name ?? null,
+    launchDate: launchDateText,
+    defunct,
+    deepSpace: isDeepSpace,
+  });
+  const lo = sat.altitude_periapsis_km != null ? Number(sat.altitude_periapsis_km) : null;
+  const hi = sat.altitude_apoapsis_km != null ? Number(sat.altitude_apoapsis_km) : null;
+  const altitude = lo != null && hi != null ? Math.round((lo + hi) / 2) : lo ?? hi;
+  const endDate = sat.reentry_date ? +new Date(sat.reentry_date) : Date.now();
+  const daysInSpace = sat.launch_date ? Math.max(0, Math.round((endDate - +new Date(sat.launch_date)) / 86400000)) : null;
+  const trackHref = sat.norad_id ? `/track?sat=${sat.norad_id}` : "/track";
+
   return (
     <div>
       <JsonLd
@@ -210,44 +227,61 @@ export default async function SatelliteDetailPage({ params }: { params: { id: st
           { name: String(sat.name), path: `/satellites/${sat.slug || params.id}` },
         ])}
       />
-      <PageHeader
-        eyebrow={[sat.constellation, sat.purpose].filter(Boolean).join(" · ") || "Spacecraft"}
-        title={String(sat.name)}
-        back={{ href: "/satellites", label: "Satellites" }}
-        meta={
-          <span className="flex flex-wrap items-center gap-2">
-            <Chip tone={active ? "success" : "muted"}>{statusLabel}</Chip>
-            {sat.purpose && <Chip tone="accent">{sat.purpose}</Chip>}
-            {sat.orbit_type && <Chip>{sat.orbit_type}</Chip>}
-            {sat.norad_id && <Chip>NORAD {sat.norad_id}</Chip>}
+
+      {/* ── Dossier header ─────────────────────────────────────────── */}
+      <header className="relative">
+        <Link href="/satellites" className="font-mono text-[10px] uppercase tracking-[0.22em] text-ink-3 hover:text-ink">
+          ← Satellites
+        </Link>
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <span className="eyebrow">{[sat.constellation, sat.purpose].filter(Boolean).join(" · ") || "Spacecraft"}</span>
+          <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-ink-2">
+            <span className="relative flex h-2 w-2">
+              {active && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success/70" />}
+              <span className={`relative inline-flex h-2 w-2 rounded-full ${active ? "bg-success" : defunct ? "bg-danger" : "bg-ink-4"}`} />
+            </span>
+            {statusLabel}
           </span>
-        }
-        actions={
-          hasTle && !isDeepSpace ? (
-            <Link href="/track" className="btn btn-secondary">
-              Live tracker →
-            </Link>
-          ) : undefined
-        }
-      />
-
-      {(sat.description || blurb) && (
-        <div className="-mt-4 mb-10 max-w-3xl">
-          <p className="font-light leading-relaxed text-ink-2">{sat.description || blurb}</p>
-          {sat.wikipedia_url && (
-            <a
-              href={sat.wikipedia_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-3 inline-block font-mono text-[11px] uppercase tracking-[0.2em] text-accent/80 hover:text-accent"
-            >
-              Read more on Wikipedia ↗
-            </a>
-          )}
         </div>
-      )}
+        <div className="mt-3 flex flex-wrap items-end justify-between gap-6">
+          <h1 className="rise text-title font-light uppercase tracking-tight">{String(sat.name)}</h1>
+          <div className="flex flex-wrap gap-2">
+            {hasTle && !isDeepSpace && (
+              <Link href={trackHref} className="btn btn-primary">
+                ◉ Track live
+              </Link>
+            )}
+            {sat.wikipedia_url && (
+              <a href={sat.wikipedia_url} target="_blank" rel="noopener noreferrer" className="btn btn-secondary">
+                Wikipedia ↗
+              </a>
+            )}
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {sat.purpose && <Chip tone="accent">{sat.purpose}</Chip>}
+          {sat.orbit_type && <Chip>{sat.orbit_type}</Chip>}
+          {sat.norad_id && <Chip>NORAD {sat.norad_id}</Chip>}
+          {sat.cospar_id && <Chip>{sat.cospar_id}</Chip>}
+        </div>
+        <p className="rise mt-6 max-w-3xl text-lg font-light leading-relaxed text-ink-2" style={{ ["--i" as string]: 2 }}>
+          {story}
+        </p>
+        {(sat.description || blurb) && sat.description !== story && (
+          <p className="mt-3 max-w-3xl text-sm leading-relaxed text-ink-3">{sat.description || blurb}</p>
+        )}
+      </header>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+      {/* ── Headline numbers ───────────────────────────────────────── */}
+      <div className="mt-10 grid grid-cols-2 gap-px border border-line bg-line sm:grid-cols-4">
+        <DossierStat label={isDeepSpace ? "Region" : "Altitude"} value={isDeepSpace ? sat.orbit_type : altitude != null ? altitude.toLocaleString() : "—"} unit={isDeepSpace || altitude == null ? undefined : "km"} accent />
+        <DossierStat label="One orbit" value={sat.period_minutes ? Number(sat.period_minutes).toFixed(1) : "—"} unit={sat.period_minutes ? "min" : undefined} />
+        <DossierStat label="Inclination" value={sat.inclination_deg != null ? `${Number(sat.inclination_deg).toFixed(1)}°` : "—"} />
+        <DossierStat label={defunct ? "Days in service" : "Days in space"} value={daysInSpace != null ? daysInSpace.toLocaleString() : "—"} />
+      </div>
+
+      {/* ── Viewer + mission timeline ──────────────────────────────── */}
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <SatelliteVisual
           name={String(sat.name)}
           line1={tle?.tle_line1}
@@ -255,26 +289,61 @@ export default async function SatelliteDetailPage({ params }: { params: { id: st
           imageUrl={sat.image_url}
           purpose={sat.purpose}
           orbitType={sat.orbit_type}
+          allowFullscreen
+          satDetails={hasTle && !isDeepSpace}
         />
-        <div className="space-y-10">
-          <SpecList title="Launch" rows={launchRows} />
-          <SpecList title={isDeepSpace ? "Trajectory" : "Orbit"} rows={orbitRows} />
+        <div className="space-y-8">
+          <DossierPanel title="Mission timeline" index="01">
+            <MissionTimeline
+              steps={[
+                {
+                  label: "Launch",
+                  date: launch?.launch_time ? fmtDateTime(launch.launch_time) : fmtDate(sat.launch_date),
+                  detail: [launch?.rocket_name, site?.name ?? sat.launch_site_code].filter(Boolean).join(" · ") || undefined,
+                  state: "done",
+                },
+                active && !sat.reentry_date
+                  ? { label: "In orbit now", date: tle?.captured_at ? `Orbit updated ${fmtDateTime(tle.captured_at)}` : null, detail: sat.orbit_type ? `${sat.orbit_type} · ${statusLabel}` : statusLabel, state: "now" as const }
+                  : { label: "Status", date: null, detail: statusLabel, state: "done" as const },
+                ...(sat.reentry_date
+                  ? [{ label: isDeepSpace ? "Mission ended" : "Reentry", date: fmtDate(sat.reentry_date), detail: [fate, duration && `after ${duration}`].filter(Boolean).join(" ") || undefined, state: "end" as const }]
+                  : []),
+              ]}
+            />
+          </DossierPanel>
+          <DossierPanel title="Identity" index="02">
+            <SpecList rows={idRows} />
+          </DossierPanel>
         </div>
       </div>
 
-      <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-2">
-        <SpecList title="Spacecraft" rows={physicalRows} />
-        <SpecList title="Identity" rows={idRows} />
+      {/* ── Details ────────────────────────────────────────────────── */}
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-3">
+        <DossierPanel title="Launch" index="03">
+          <SpecList rows={launchRows} />
+        </DossierPanel>
+        <DossierPanel title={isDeepSpace ? "Trajectory" : "Orbit"} index="04">
+          <SpecList rows={orbitRows} />
+        </DossierPanel>
+        <DossierPanel title="Spacecraft" index="05">
+          <SpecList rows={physicalRows} />
+        </DossierPanel>
       </div>
 
       {defunct && (
-        <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-2">
-          <SpecList title="End of mission" rows={endRows} tone="danger" />
+        <div className="mt-8">
+          <DossierPanel title="End of mission" index="06" tone="danger">
+            <SpecList rows={endRows} />
+          </DossierPanel>
         </div>
       )}
 
       {/* Visible passes — only meaningful for trackable Earth-orbit objects. */}
-      {hasTle && !isDeepSpace && <PassPredictions line1={tle!.tle_line1!} line2={tle!.tle_line2!} />}
+      {hasTle && !isDeepSpace && (
+        <div className="mt-8">
+          <PassPredictions line1={tle!.tle_line1!} line2={tle!.tle_line2!} />
+        </div>
+      )}
 
       <News articles={articles} heading="Related news" />
     </div>
