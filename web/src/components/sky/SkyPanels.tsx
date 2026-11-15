@@ -19,6 +19,8 @@ import type { Look, Observer, Pass } from "@/lib/sky/types";
 import { offNadirDeg, type Place } from "@/lib/sky/passes";
 import { cloudAt, fmtTime, tleEpoch, type PlaceInfo, type SatMeta } from "./useSkyData";
 import { PassImage, hasPassImage } from "./PassImage";
+import { ScenePhoto, hasScenePhoto } from "./ScenePhoto";
+import { TimeLapse } from "./TimeLapse";
 
 export type Tab = "now" | "passes" | "sat" | "sky";
 
@@ -256,6 +258,9 @@ export function NowTab({
           </ul>
         </>
       )}
+
+      <H>{place.name} from space</H>
+      <TimeLapse lat={place.lat} lng={place.lng} place={place.name} />
 
       <H>Highest above you</H>
       <ul className="divide-y divide-line border-y border-line">
@@ -690,6 +695,12 @@ export function SatelliteTab({
                       </div>
                     ))}
                   </dl>
+                  {hasScenePhoto(sel.norad) && (
+                    <>
+                      <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-3">What it photographed of {observer.name}</p>
+                      <ScenePhoto norad={sel.norad} t={sel.max.t} lat={observer.lat} lng={observer.lng} place={observer.name} />
+                    </>
+                  )}
                   {hasPassImage(sel.norad) && (
                     <>
                       <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-3">Its camera&apos;s view of {observer.name}</p>
