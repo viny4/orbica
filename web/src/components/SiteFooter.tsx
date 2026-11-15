@@ -55,7 +55,8 @@ const PROFILES: [string, string][] = [
   ["LinkedIn", "https://www.linkedin.com/in/vinjr"],
   ["GitHub", "https://github.com/viny4"],
 ];
-const COFFEE: string | null = "https://ko-fi.com/vinjr";
+// Ko-fi page: https://ko-fi.com/vinjr (turn on once PayPal is connected)
+const COFFEE: string | null = null;
 
 export default function SiteFooter() {
   return (
