@@ -24,7 +24,8 @@ import { rpcFetch, rpcEnabled } from "./rpc";
 
 export { rpcEnabled };
 
-type Entry = { norad: number; rec: SatRec };
+/** One catalogue object: its SGP4 record plus the raw TLE lines (for workers). */
+export type Entry = { norad: number; rec: SatRec; l1: string; l2: string };
 
 let cache: Entry[] | null = null;
 let loading: Promise<Entry[]> | null = null;
@@ -43,7 +44,7 @@ export function loadCatalog(): Promise<Entry[]> {
       try {
         const rec = twoline2satrec(l1, l2);
         // satrec.error is non-zero for TLEs SGP4 can't initialise.
-        if (!rec.error) out.push({ norad, rec });
+        if (!rec.error) out.push({ norad, rec, l1, l2 });
       } catch {
         /* skip unparseable element sets */
       }

@@ -27,6 +27,16 @@ const SURPRISE: Place[] = [
 
 type Hit = { display_name: string; lat: string; lon: string; name?: string };
 
+/** "12.6841, 79.9836" (or with spaces / a semicolon) → a place at those coordinates. */
+export function parseCoords(q: string): Place | null {
+  const m = q.trim().match(/^(-?\d{1,2}(?:\.\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:\.\d+)?)$/);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat: +lat.toFixed(4), lng: +lng.toFixed(4), name: `${lat.toFixed(4)}, ${lng.toFixed(4)}` };
+}
+
 export function PlaceSearch({ onPick, compact = false }: { onPick: (p: Place) => void; compact?: boolean }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
@@ -49,6 +59,11 @@ export function PlaceSearch({ onPick, compact = false }: { onPick: (p: Place) =>
 
   useEffect(() => {
     clearTimeout(timer.current);
+    const coords = parseCoords(q);
+    if (coords) {
+      setHits([{ display_name: `Use coordinates ${coords.name}`, lat: String(coords.lat), lon: String(coords.lng), name: coords.name }]);
+      return;
+    }
     if (q.trim().length < 3) {
       setHits([]);
       return;
@@ -99,7 +114,7 @@ export function PlaceSearch({ onPick, compact = false }: { onPick: (p: Place) =>
             ref={input}
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search a place"
+            placeholder="Search a place or type lat, lng"
             aria-label="Search a place"
             className="w-full bg-transparent font-mono text-base tracking-wide text-ink outline-none placeholder:text-ink-4"
           />
