@@ -43,9 +43,9 @@ const FRAG = `
 `;
 
 // Steel for low orbit (most objects), cream for mid, warm for geostationary.
-const LEO = new THREE.Color("#8cb8d8");
-const MEO = new THREE.Color("#f4ede0");
-const GEO = new THREE.Color("#ff9d8f");
+const LEO = new THREE.Color("#8a94a3");
+const MEO = new THREE.Color("#f2f5f8");
+const GEO = new THREE.Color("#9fd2ff");
 
 export function LiveDots({ onCount, size = 4.6 }: { onCount?: (n: number) => void; size?: number }) {
   const ref = useRef<THREE.Points>(null);

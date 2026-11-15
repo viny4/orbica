@@ -16,6 +16,7 @@ import ISSHub from "./ISSHub";
 import TelemetryPanel, { type TrackedSat } from "./TelemetryPanel";
 import TimeMachine from "./TimeMachine";
 import ISSModel from "@/components/three/ISSModel";
+import { SatelliteSwarm } from "./SatelliteSwarm";
 import ProceduralSatelliteModel from "@/components/three/ProceduralSatelliteModel";
 import { CountryLabels } from "@/components/three/CountryLabels";
 import { apiFetch } from "@/lib/clientApi";
@@ -379,11 +380,8 @@ const DotShader = {
   fragmentShader: `
     varying vec3 vColor;
     void main() {
-      float d = length(gl_PointCoord - 0.5);
-      if (d > 0.5) discard;
-      float core = smoothstep(0.2, 0.0, d);
-      float halo = smoothstep(0.5, 0.05, d) * 0.45;
-      gl_FragColor = vec4(vColor * (core * 1.5 + halo), core + halo);
+      // the points are only the picking layer (colorWrite off); SatelliteSwarm draws the satellites
+      gl_FragColor = vec4(0.0);
     }
   `,
 };
@@ -412,10 +410,22 @@ function pickDot(e: ThreeEvent<MouseEvent | PointerEvent>, points: THREE.Points 
 }
 
 // ── cloud ────────────────────────────────────────────────────────────────────
-function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick, sun }: {
+/** The real ISS model at its live position, always (not only when selected). */
+function AlwaysIss({ lat, lng, altKm }: { lat: number; lng: number; altKm: number }) {
+  const pos = latLngAltToVec3(lat, lng, altKm);
+  const quat = useMemo(() => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...pos).normalize()), [pos[0], pos[1], pos[2]]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <group position={pos} quaternion={quat} scale={0.38}>
+      <ISSModel spin={false} />
+    </group>
+  );
+}
+
+function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick, sun, issPrimary = false }: {
   positions: LivePos[]; meta: Map<number, Meta>; mode: ColorMode; filter: string | null; dim: boolean; showMesh: boolean;
   onPick: (p: LivePos) => void;
   sun: THREE.Vector3;
+  issPrimary?: boolean;
 }) {
   const ref = useRef<THREE.Points>(null);
   const linesRef = useRef<THREE.LineSegments>(null);
@@ -595,6 +605,7 @@ function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick, 
     return tex;
   }, []);
 
+  const iss = positions.find((p) => p.norad_id === 25544);
   return (
     <>
     <points
@@ -622,15 +633,13 @@ function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick, 
         vertexColors
         transparent
         depthWrite={false}
-        blending={THREE.AdditiveBlending}
+        colorWrite={false}
       />
     </points>
+    <SatelliteSwarm pos={posAttr} col={colAttr} prev={prevAttr} uniforms={dotUniforms} hideIndex={shown.findIndex((p) => p.norad_id === 25544)} />
+    {iss && !issPrimary && <AlwaysIss lat={iss.lat} lng={iss.lng} altKm={iss.altitude_km} />}
     {hover && (
       <group position={latLngAltToVec3(hover.lat, hover.lng, hover.altitude_km)}>
-        <mesh>
-          <sphereGeometry args={[0.014, 12, 12]} />
-          <meshBasicMaterial color="#f4ede0" />
-        </mesh>
         <Html center position={[0, 0.09, 0]} style={{ pointerEvents: "none" }}>
           <div className="whitespace-nowrap border border-line-strong bg-black/80 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink backdrop-blur">
             <div className="text-accent">{meta.get(hover.norad_id)?.name ?? `NORAD ${hover.norad_id}`}</div>
@@ -709,17 +718,11 @@ function TrackedSatellite({ sat, isPrimary, offsetMin, userCoords, viewMode, onT
         <Line points={ground} color="#34d399" lineWidth={1.5} transparent opacity={0.6} dashed dashScale={50} />
       )}
 
-      {/* Glow halo — larger and brighter for the primary target */}
-      <mesh ref={glow}>
-        <sphereGeometry args={[viewMode === "sky" ? 0.005 : isPrimary ? 0.07 : 0.045, 16, 16]} />
-        <meshBasicMaterial color={color} transparent opacity={isPrimary ? 0.3 : 0.2} />
-        {/* Targeting reticle for the primary target (inherits the halo transform) */}
-        {isPrimary && viewMode !== "sky" && (
-          <mesh rotation={[Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[0.12, 0.135, 40]} />
-            <meshBasicMaterial color={color} transparent opacity={0.45} side={THREE.DoubleSide} />
-          </mesh>
-        )}
+      {/* Position anchor only (kept for the follow / scale logic); the
+          satellite itself is drawn by its model, with no halo or reticle. */}
+      <mesh ref={glow} visible={false}>
+        <sphereGeometry args={[0.01, 4, 4]} />
+        <meshBasicMaterial />
       </mesh>
 
       <group ref={marker as any}>
@@ -1218,7 +1221,7 @@ export default function GlobalTracker() {
               )}
               {viewMode !== "sky" && <CountryLabels />}
               {userCoords && <UserLocationMarker lat={userCoords.lat} lng={userCoords.lng} />}
-              <SatelliteCloud positions={positions} meta={meta} mode={mode} filter={filter} dim={trackedSats.length > 0} showMesh={showMesh} sun={sunVec} onPick={(p) => {
+              <SatelliteCloud issPrimary={primary?.norad === 25544} positions={positions} meta={meta} mode={mode} filter={filter} dim={trackedSats.length > 0} showMesh={showMesh} sun={sunVec} onPick={(p) => {
                   track(p.norad_id);
                   setFlyGoal({ v: new THREE.Vector3(...latLngAltToVec3(p.lat, p.lng, p.altitude_km)), n: Date.now() });
                 }} />

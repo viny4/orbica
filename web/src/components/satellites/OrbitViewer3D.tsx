@@ -7,10 +7,9 @@ import * as THREE from "three";
 import { Earth } from "@/components/three/Earth";
 import { latLngAltToVec3, orbitPath, propagateTLE, sunDirection, type GeoPos } from "@/components/three/geo";
 import { useInView } from "@/components/three/useInView";
-import { Footprint } from "@/components/three/Footprint";
 import { PALETTE } from "@/lib/palette";
-import { SatDetailsPanel } from "./SatDetailsPanel";
 import ISSModel from "@/components/three/ISSModel";
+import ProceduralSatelliteModel from "@/components/three/ProceduralSatelliteModel";
 import { GlobeControls } from "@/components/three/GlobeControls";
 
 interface Props {
@@ -85,21 +84,16 @@ function SatelliteMarker({
 
   return (
     <group ref={group}>
-      {model === "iss" ? (
-        // Real station model, exaggerated in size so it reads on a globe
-        // (true span ~109 m would be sub-pixel).
-        <group ref={body} scale={0.85}>
-          <ISSModel spin={false} />
-        </group>
-      ) : (
-        <mesh>
-          <sphereGeometry args={[0.035, 16, 16]} />
-          <meshBasicMaterial color={PALETTE.coral} />
-        </mesh>
-      )}
-      <mesh ref={glow}>
-        <sphereGeometry args={[model === "iss" ? 0.09 : 0.07, 16, 16]} />
-        <meshBasicMaterial color={PALETTE.coral} transparent opacity={model === "iss" ? 0.12 : 0.25} depthWrite={false} />
+      {/* The real station model for the ISS, a procedural 3D satellite for
+          everything else; both exaggerated so they read on a globe and
+          oriented along the orbit (see the frame loop above). */}
+      <group ref={body} scale={model === "iss" ? 0.85 : 1.6}>
+        {model === "iss" ? <ISSModel spin={false} /> : <ProceduralSatelliteModel name={name} />}
+      </group>
+      {/* position anchor only: no glow halo */}
+      <mesh ref={glow} visible={false}>
+        <sphereGeometry args={[0.01, 4, 4]} />
+        <meshBasicMaterial />
       </mesh>
       {interactive && (
         // Invisible, generous hit area: the visible dot is only a few pixels.
@@ -170,7 +164,6 @@ export default function OrbitViewer3D({
   fill = false,
   details = false,
   onRequestExpand,
-  detailsHref,
 }: Props & {
   fill?: boolean;
   /** Click the satellite to lock on and open its details (ISS page). */
@@ -216,14 +209,6 @@ export default function OrbitViewer3D({
             <Earth spin={false} sunDirection={sun} />
             <OrbitLine line1={line1} line2={line2} />
             <SatelliteMarker name={name} line1={line1} line2={line2} onPos={setPos} worldPos={satWorld} interactive={details} locked={locked} onLock={lock} model={details && /^ISS\b/.test(name) ? "iss" : undefined} />
-            {pos && (
-              <Footprint
-                lat={pos.lat}
-                lng={pos.lng}
-                altKm={pos.altKm}
-                color={PALETTE.coral}
-              />
-            )}
           </Suspense>
           <CameraFly active={details && (fill || locked)} distance={locked ? 4.4 : 6} target={satWorld} />
           <GlobeControls focus={locked ? satFocus : undefined} minDistance={2.35} maxDistance={14} autoRotate={!locked} autoRotateSpeed={0.3} />
@@ -247,12 +232,9 @@ export default function OrbitViewer3D({
         )}
       </div>
       <div className="absolute bottom-3 right-3 text-[10px] text-ink-4 font-mono">
-        {details && !locked ? "click the satellite to lock on · drag to rotate" : "live SGP4 · drag to rotate"}
+        {details && !locked ? "click the satellite to follow it · drag to rotate" : "live SGP4 · drag to rotate"}
       </div>
 
-      {details && locked && fill && (
-        <SatDetailsPanel name={name} line1={line1} line2={line2} pos={pos} onClose={() => setLocked(false)} detailsHref={detailsHref} />
-      )}
     </div>
   );
 }

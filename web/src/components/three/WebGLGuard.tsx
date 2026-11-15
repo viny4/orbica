@@ -54,7 +54,7 @@ export function WebGLGuard({ children, fallback }: { children: ReactNode; fallba
 /** Default fallback: a quiet panel explaining what's missing. */
 export function WebGLFallback({ label = "3D view unavailable on this device", className = "" }: { label?: string; className?: string }) {
   return (
-    <div className={`grid h-full w-full place-items-center bg-[radial-gradient(circle_at_50%_45%,rgba(140,184,216,0.1),transparent_60%)] ${className}`}>
+    <div className={`grid h-full w-full place-items-center bg-[radial-gradient(circle_at_50%_45%,rgba(138,148,163,0.1),transparent_60%)] ${className}`}>
       <p className="px-6 text-center font-mono text-[11px] uppercase tracking-[0.22em] text-ink-4">{label}</p>
     </div>
   );
