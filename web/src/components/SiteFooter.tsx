@@ -47,6 +47,16 @@ const SOURCES: [string, string][] = [
   ["NOAA SWPC", "https://www.swpc.noaa.gov"],
 ];
 
+// Who made Orbica. Set COFFEE to a Buy Me a Coffee / Ko-fi link to show the
+// support button.
+const MAKER = { name: "Vinay", site: "https://vinay-engineer.me/" };
+const PROFILES: [string, string][] = [
+  ["Portfolio", "https://vinay-engineer.me/"],
+  ["LinkedIn", "https://www.linkedin.com/in/vinjr"],
+  ["GitHub", "https://github.com/viny4"],
+];
+const COFFEE: string | null = "https://ko-fi.com/vinjr";
+
 export default function SiteFooter() {
   return (
     <footer className="relative mt-24 border-t border-line bg-void">
@@ -75,6 +85,28 @@ export default function SiteFooter() {
             </ul>
           </nav>
         ))}
+      </div>
+      <div className="border-t border-line">
+        <div className="shell flex flex-col gap-4 py-6 md:flex-row md:items-center md:justify-between">
+          <p className="text-sm text-ink-3">
+            Designed &amp; built by{" "}
+            <a href={MAKER.site} target="_blank" rel="noopener noreferrer" className="text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:text-accent">
+              {MAKER.name}
+            </a>
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {PROFILES.map(([label, url]) => (
+              <a key={label} href={url} target="_blank" rel="noopener noreferrer me" className="border border-line px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-3 transition-colors hover:border-accent/60 hover:text-accent">
+                {label} ↗
+              </a>
+            ))}
+            {COFFEE && (
+              <a href={COFFEE} target="_blank" rel="noopener noreferrer" className="btn btn-primary !py-1.5 text-[11px]">
+                ☕ Buy me a coffee
+              </a>
+            )}
+          </div>
+        </div>
       </div>
       <div className="border-t border-line">
         <div className="shell flex flex-col gap-4 py-6 text-[11px] leading-relaxed text-ink-4 md:flex-row md:items-center md:justify-between">
