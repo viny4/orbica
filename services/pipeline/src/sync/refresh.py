@@ -107,7 +107,7 @@ def main() -> int:
 
     from src.db.pool import refresh_year_summary
     from src.seed import (
-        articles, enrich_derived, enrich_rocket_specs, enrich_satellites, enrich_spacetrack,
+        articles, enrich_derived, enrich_rocket_specs, enrich_satellites, enrich_spacetrack, extras,
         enrich_wikidata_images, historical_seed, link_launches, satellites_seed,
     )
 
@@ -173,6 +173,13 @@ def main() -> int:
     _step("pad-operators", historical_seed.derive_pad_operators)
     # Derive rocket specs (propellants, Isp, thrust, last flight) from engines + launches.
     _step("rocket-specs", enrich_rocket_specs.enrich)
+    # More data: people in space, stations, dockings, programs (LL2 mirror),
+    # radio transmitters (SatNOGS), the Kp forecast (NOAA), and today's element
+    # sets for the notable satellites (orbit history for accurate past passes).
+    _step("ll2-extras", extras.sync_ll2_extras)
+    _step("transmitters", extras.sync_transmitters)
+    _step("kp-forecast", extras.sync_kp_forecast)
+    _step("tle-history", extras.snapshot_notable_tles)
     # Wikidata photos for satellites we have no image for yet (one SPARQL call).
     _step("wikidata-images", enrich_wikidata_images.enrich)
     critical_ok &= _step("news", articles.ingest)
