@@ -19,8 +19,9 @@ import type { Observer, Pass, WorkerResponse } from "@/lib/sky/types";
 import { bearing, destination, swathEdges, type Place } from "@/lib/sky/passes";
 import { centralAngleDeg } from "@/lib/sky/sun";
 import { EOX_TILE, TileView } from "./PassImage";
+import { findScene, hasScenePhoto, placeBox, scenePhotoUrl } from "./ScenePhoto";
 import { SKY_CATALOG } from "@/lib/sky/catalog";
-import type { Basemap, MapSelection, SkyMapProps } from "./SkyMap";
+import type { Acquisition, Basemap, MapSelection, SkyMapProps } from "./SkyMap";
 import { HudFrame } from "@/components/hud/Frame";
 import { HudClock } from "@/components/hud/Provenance";
 import { PlaceSearch } from "./PlaceSearch";
@@ -104,6 +105,8 @@ export default function YourSky() {
   const simRef = useRef(simTime);
   simRef.current = simTime;
   const restored = useRef<{ passId: string | null } | null>(null);
+  // the replayed pass's real photo (set below); the clock slows while it develops
+  const acqRef = useRef<Acquisition | null>(null);
 
   // ── restore from URL, favourites, load the map module ──
   useEffect(() => {
@@ -164,7 +167,10 @@ export default function YourSky() {
           setNow(Date.now());
         }
       } else if (playing) {
-        simRef.current += dt * speed;
+        // slow to near real time while the camera's scan line crosses the place
+        const a = acqRef.current;
+        const slow = a && Math.abs(simRef.current - a.tc) < 9000 ? Math.min(1, 0.7 / speed) : 1;
+        simRef.current += dt * speed * slow;
         if (ts - lastPush > 50) {
           lastPush = ts;
           setSimTime(simRef.current);
@@ -380,6 +386,36 @@ export default function YourSky() {
     return groundTrack(selEntry.rec, a, b, 10);
   }, [selEntry, selPass]);
 
+  // ── the acquisition: the archive photo this pass took of the place, painted
+  // onto the map as the scan line crosses it during a replay ──
+  const [acqScene, setAcqScene] = useState<{ norad: number; id: string; tc: number } | null>(null);
+  useEffect(() => {
+    setAcqScene(null);
+    if (!selPass || !observer || !hasScenePhoto(selPass.norad)) return;
+    let gone = false;
+    const { norad, max } = selPass;
+    findScene(norad, max.t, observer.lat, observer.lng)
+      .then((sc) => !gone && sc && setAcqScene({ norad, id: sc.id, tc: max.t }))
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [selPass?.id, observer?.lat, observer?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
+  const acquisition: Acquisition | null = useMemo(() => {
+    if (!acqScene || !observer || !selEntry || selEntry.norad !== acqScene.norad) return null;
+    const pts = groundTrack(selEntry.rec, acqScene.tc - 1000, acqScene.tc + 1000, 1);
+    if (pts.length < 2) return null;
+    const a = pts[0];
+    const b = pts[pts.length - 1];
+    const kmN = (b.lat - a.lat) * 111.32;
+    const kmE = ((((b.lng - a.lng + 540) % 360) - 180) * 111.32 * Math.cos((observer.lat * Math.PI) / 180));
+    const len = Math.hypot(kmE, kmN);
+    const url = scenePhotoUrl(acqScene.norad, acqScene.id, observer.lat, observer.lng, 640);
+    if (!url || !len) return null;
+    return { url, box: placeBox(observer.lat, observer.lng), tc: acqScene.tc, heading: [kmE / len, kmN / len], vKmS: len / ((b.t - a.t) / 1000) };
+  }, [acqScene, observer, selEntry]);
+  acqRef.current = acquisition;
+
   const selection: MapSelection | null = useMemo(() => {
     if (!selEntry || !selLook || !observer) return null;
     const past = trackRaw.filter((p) => p.t <= simTime);
@@ -487,6 +523,7 @@ export default function YourSky() {
     simRef.current = start;
     setPlaying(play);
     if (play) setSpeed(30);
+    setFollow(play); // a replay chases the satellite
     setFrameKey(`pass-${p.id}`);
   }, []);
 
@@ -537,11 +574,12 @@ export default function YourSky() {
   };
   const isFav = !!place && favorites.some((f) => f.lat === place.lat && f.lng === place.lng);
 
+  const shareUrl = () => `${location.origin}/sky/share${location.search}`;
   const share = async () => {
     try {
-      if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ title: `Your sky · ${place?.name}`, url: location.href });
+      if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ title: `Your sky · ${place?.name}`, url: shareUrl() });
       else {
-        await navigator.clipboard.writeText(location.href);
+        await navigator.clipboard.writeText(shareUrl());
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
       }
@@ -688,6 +726,7 @@ export default function YourSky() {
           onTrackClick,
           follow,
           onUserMove: () => setFollow(false),
+          acquisition,
         }
       : null;
 

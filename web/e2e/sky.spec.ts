@@ -44,10 +44,17 @@ test.describe("Your Sky", () => {
       const sel = m.querySourceFeatures("sel")[0];
       m.jumpTo({ center: sel ? sel.geometry.coordinates : m.getCenter(), zoom: 3, pitch: 0 });
     });
+    // the selection (and a re-frame for it) can land after the jump: keep
+    // centring on the satellite until its track is on screen
     await page.waitForFunction(() => {
       const m = (window as any).__orbicaSkyMap;
-      return !m.isMoving() && m.queryRenderedFeatures({ layers: ["track-hit-future", "track-hit-past"] }).length > 0;
-    }, null, { timeout: 40_000 });
+      if (m.isMoving()) return false;
+      if (m.queryRenderedFeatures({ layers: ["track-hit-future", "track-hit-past"] }).length > 0) return true;
+      const sel = m.querySourceFeatures("sel")[0];
+      if (sel) m.jumpTo({ center: sel.geometry.coordinates, zoom: 3, pitch: 0 });
+      else m.jumpTo({ zoom: Math.max(1.6, m.getZoom() - 0.5), pitch: 0 }); // widen until the track is in view
+      return false;
+    }, null, { timeout: 40_000, polling: 1000 });
     const pt = await page.evaluate(() => {
       const m = (window as any).__orbicaSkyMap;
       const c = m.getCanvas();

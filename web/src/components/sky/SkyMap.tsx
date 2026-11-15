@@ -81,6 +81,9 @@ export interface SkyMapProps {
   onTrackClick?: (lat: number, lng: number, point: { x: number; y: number }) => void;
   /** Keep the camera centred on the selected satellite. */
   follow?: boolean;
+  /** A replayed pass's real archive photo of the place, developed onto the map
+   *  line by line as the camera's scan line crosses it. */
+  acquisition?: Acquisition | null;
   /** The user dragged the map (ends "follow"). */
   onUserMove?: () => void;
 }
@@ -162,7 +165,46 @@ const ELEV_COLOR: maplibregl.ExpressionSpecification = [
   "#7cc4ff",
 ];
 
-export default function SkyMap({ observer, sats, selection, hovered, onHover, onSelect, onMapClick, frameKey, showHigh, basemap, imageryDate, satsNext, span, getTime, onTrackHover, onTrackClick, follow = false, onUserMove }: SkyMapProps) {
+// One motion curve for every camera move (cubic-bezier(0.6, 0, 0.2, 1)):
+// a gentle start, a long confident middle and a soft landing.
+function bezier(x1: number, y1: number, x2: number, y2: number) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const X = (t: number) => ((ax * t + bx) * t + cx) * t;
+  const Y = (t: number) => ((ay * t + by) * t + cy) * t;
+  const dX = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
+  return (x: number) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) {
+      const d = dX(t);
+      if (Math.abs(d) < 1e-6) break;
+      t -= (X(t) - x) / d;
+    }
+    return Y(Math.min(1, Math.max(0, t)));
+  };
+}
+const easeInOut = bezier(0.6, 0, 0.2, 1);
+const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const smooth = (a: number, b: number, x: number) => {
+  const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+
+export interface Acquisition {
+  url: string;
+  /** the photo's square [w, s, e, n] */
+  box: [number, number, number, number];
+  /** when the satellite is abeam the place (closest approach) */
+  tc: number;
+  /** ground-track direction at tc, unit [east, north] */
+  heading: [number, number];
+  /** ground speed, km/s */
+  vKmS: number;
+}
+
+export default function SkyMap({ observer, sats, selection, hovered, onHover, onSelect, onMapClick, frameKey, showHigh, basemap, imageryDate, satsNext, span, getTime, onTrackHover, onTrackClick, follow = false, onUserMove, acquisition = null }: SkyMapProps) {
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const [ready, setReady] = useState(false);
@@ -394,17 +436,25 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    const duration = firstFrame.current ? 1800 : 1000;
+    // cinematic flights: 2.4–3.4 s by how far the camera travels (3 s on arrival)
+    const far = (to: [number, number]) => {
+      const c = map.getCenter();
+      const dLng = Math.abs(((to[0] - c.lng + 540) % 360) - 180);
+      return Math.min(1, Math.hypot(dLng, to[1] - c.lat) / 90);
+    };
+    const flight = (to: [number, number]) => (reducedMotion() ? 0 : firstFrame.current ? 3000 : 2400 + 1000 * far(to));
     firstFrame.current = false;
     if (selection?.focus) {
       // fly in low beside the track, looking along the direction of flight
+      const center: [number, number] = [(selection.focus.lng + observer.lng) / 2, (selection.focus.lat + observer.lat) / 2];
       map.flyTo({
-        center: [(selection.focus.lng + observer.lng) / 2, (selection.focus.lat + observer.lat) / 2],
+        center,
         ...(map.getContainer().clientWidth >= 1024 ? { padding: { top: 120, bottom: 240, left: 420, right: 440 } } : {}),
         zoom: 4.6,
         pitch: 58,
         bearing: selection.focus.bearing - 70,
-        duration: Math.max(duration, 2200),
+        duration: flight(center),
+        easing: easeInOut,
         curve: 1.6,
         essential: true,
       });
@@ -417,7 +467,7 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
       const wide = map.getContainer().clientWidth >= 1024;
       const padding = wide ? { top: 140, bottom: 260, left: 480, right: 470 } : 24;
       const cam = map.cameraForBounds(b, { padding });
-      if (cam) map.flyTo({ ...cam, pitch: 0, bearing: 0, duration, essential: true });
+      if (cam) map.flyTo({ ...cam, pitch: 0, bearing: 0, duration: flight([observer.lng, observer.lat]), easing: easeInOut, essential: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frameKey, ready]);
@@ -598,6 +648,8 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
         const l = map.project([unwrapNear(s.fan.left[0], ref), s.fan.left[1]]);
         const r = map.project([unwrapNear(s.fan.right[0], ref), s.fan.right[1]]);
         html += `<polygon points="${sx},${sy} ${l.x},${l.y} ${r.x},${r.y}" fill="url(#skyfan)" stroke="#7cc4ff" stroke-opacity="0.65" stroke-width="1" stroke-linejoin="round"/>`;
+        // the scan line: where the camera's view meets the ground right now
+        html += `<line x1="${l.x}" y1="${l.y}" x2="${r.x}" y2="${r.y}" stroke="#7cc4ff" stroke-opacity="0.35" stroke-width="7" stroke-linecap="round"/><line x1="${l.x}" y1="${l.y}" x2="${r.x}" y2="${r.y}" stroke="#f2f5f8" stroke-opacity="0.95" stroke-width="1.6" stroke-linecap="round"/>`;
       }
       svg.innerHTML = html;
     };
@@ -608,13 +660,112 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
     };
   }, [ready]);
 
-  // follow the selected satellite with the camera
+  // the acquisition: the real photo develops in the direction of flight as the
+  // scan line sweeps the place, with a bright fresh-exposure edge
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !ready || !follow || !selection) return;
-    map.easeTo({ center: [unwrapNear(selection.lng, observer.lng), selection.lat], duration: 700, essential: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [follow, selection?.lat, selection?.lng, ready]);
+    const a = acquisition;
+    if (!map || !ready || !a) return;
+    const S = 640;
+    const HALF = 5; // km, the photo's half-width
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = S;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.src = a.url;
+    const [w, so, e, n] = a.box;
+    const W = unwrapNear(w, latest.current.ref);
+    const E = W + (e - w);
+    map.addSource("acq", { type: "canvas", canvas, coordinates: [[W, n], [E, n], [E, so], [W, so]], animate: true });
+    map.addLayer({ id: "acq", type: "raster", source: "acq", paint: { "raster-fade-duration": 0 } }, map.getLayer("swath-fill") ? "swath-fill" : undefined);
+    const ppk = S / (2 * HALF);
+    const ang = Math.atan2(-a.heading[1], a.heading[0]);
+    let raf = 0;
+    let lastKey = "";
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      const t = latest.current.getTime();
+      const sKm = ((t - a.tc) / 1000) * a.vKmS;
+      const visible = img.complete && img.naturalWidth > 0 && sKm > -HALF * 1.5 && t - a.tc < 30 * 60_000;
+      const key = visible ? (Math.abs(sKm) < HALF * 2 ? sKm.toFixed(2) : "full") : "off";
+      if (key === lastKey) return;
+      lastKey = key;
+      ctx.clearRect(0, 0, S, S);
+      if (!visible) return;
+      const x = sKm * ppk;
+      ctx.save();
+      ctx.translate(S / 2, S / 2);
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.rect(-S * 2, -S * 2, x + S * 2, S * 4);
+      ctx.clip();
+      ctx.rotate(-ang);
+      ctx.drawImage(img, -S / 2, -S / 2, S, S);
+      ctx.restore();
+      if (Math.abs(sKm) < HALF * 1.5) {
+        ctx.save();
+        ctx.translate(S / 2, S / 2);
+        ctx.rotate(ang);
+        const g = ctx.createLinearGradient(x - 70, 0, x, 0);
+        g.addColorStop(0, "rgba(124,196,255,0)");
+        g.addColorStop(1, "rgba(124,196,255,0.45)");
+        ctx.fillStyle = g;
+        ctx.fillRect(x - 70, -S * 2, 70, S * 4);
+        ctx.fillStyle = "rgba(242,245,248,0.95)";
+        ctx.fillRect(x - 1.5, -S * 2, 3, S * 4);
+        ctx.restore();
+      }
+    };
+    raf = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (map.getLayer("acq")) map.removeLayer("acq");
+      if (map.getSource("acq")) map.removeSource("acq");
+    };
+  }, [ready, acquisition?.url, acquisition?.tc]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // follow the selected satellite: a damped chase every frame (never a string
+  // of restarted eases). During a replay of an imaged pass the chase dives onto
+  // the place as the scan line closes on it, so the photo develops large, then
+  // settles top-down over it. A drag ends it (onUserMove).
+  const chase = useRef({ selection, acquisition, observer });
+  chase.current = { selection, acquisition, observer };
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !follow) return;
+    let raf = 0;
+    let last = performance.now();
+    // the framing to hold, taken once any flight in progress has landed
+    let base: { zoom: number; pitch: number } | null = null;
+    const step = (ts: number) => {
+      raf = requestAnimationFrame(step);
+      const dt = Math.min(0.1, (ts - last) / 1000);
+      last = ts;
+      const { selection: sel, acquisition: a, observer: o } = chase.current;
+      if (!sel || map.isEasing()) return; // let a flight finish first
+      base ??= { zoom: Math.max(3.2, Math.min(map.getZoom(), 6)), pitch: map.getPitch() };
+      let lng = unwrapNear(sel.lng, o.lng);
+      let lat = sel.lat;
+      let zoom = base.zoom;
+      let pitch = base.pitch;
+      if (a) {
+        const w = smooth(-45_000, -6_000, latest.current.getTime() - a.tc);
+        const [bw, bs, be, bn] = a.box;
+        lng += (unwrapNear((bw + be) / 2, lng) - lng) * w;
+        lat += ((bs + bn) / 2 - lat) * w;
+        zoom += (10.2 - zoom) * w;
+        pitch += (0 - pitch) * w;
+      }
+      const c = map.getCenter();
+      const k = reducedMotion() ? 1 : 1 - Math.exp(-dt / 0.35);
+      const cl = unwrapNear(c.lng, lng);
+      map.jumpTo({ center: [cl + (lng - cl) * k, c.lat + (lat - c.lat) * k], zoom: map.getZoom() + (zoom - map.getZoom()) * k, pitch: map.getPitch() + (pitch - map.getPitch()) * k });
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [follow, ready]);
 
   // rise / highest / set labels as HTML markers (raster style has no glyphs)
   const marksKey = selection?.marks.map((m) => `${m.kind}${m.lng.toFixed(3)}${m.label}`).join("|") ?? "";
