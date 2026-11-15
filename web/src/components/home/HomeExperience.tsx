@@ -152,7 +152,7 @@ export function HomeExperience({ briefing }: { briefing: HomeBriefing | null }) 
             />
           )}
           {globe === "off" && (
-            <div aria-hidden className="absolute left-1/2 top-1/2 aspect-square w-[min(80vw,620px)] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle_at_35%_35%,#2c5878,#142130_60%,#0d1722)] shadow-[0_0_120px_rgb(140_184_216/0.25)]" />
+            <div aria-hidden className="absolute left-1/2 top-1/2 aspect-square w-[min(80vw,620px)] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle_at_35%_35%,#2c5878,#0b1119_60%,#05080d)] shadow-[0_0_120px_rgb(140_184_216/0.25)]" />
           )}
         </div>
         <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-void via-void/50 to-transparent max-md:bg-gradient-to-b max-md:from-void max-md:via-void/60" />

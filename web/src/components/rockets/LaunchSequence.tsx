@@ -82,15 +82,15 @@ function Dial({ value, max, label, unit, x }: { value: number; max: number; labe
   return (
     <g transform={`translate(${x} ${H - 58})`}>
       <circle r={r} fill="rgb(8 17 27 / 0.75)" />
-      <circle r={r} fill="none" stroke="rgb(244 237 224 / 0.12)" strokeWidth={4} strokeDasharray={`${c} 999`} transform="rotate(135)" />
-      <circle r={r} fill="none" stroke="#ff685b" strokeWidth={4} strokeDasharray={`${filled} 999`} transform="rotate(135)" strokeLinecap="round" />
-      <text y={4} textAnchor="middle" fontFamily="var(--font-mono)" fontSize={15} fill="#f4ede0">
+      <circle r={r} fill="none" stroke="rgb(242 245 248 / 0.12)" strokeWidth={4} strokeDasharray={`${c} 999`} transform="rotate(135)" />
+      <circle r={r} fill="none" stroke="#7cc4ff" strokeWidth={4} strokeDasharray={`${filled} 999`} transform="rotate(135)" strokeLinecap="round" />
+      <text y={4} textAnchor="middle" fontFamily="var(--font-mono)" fontSize={15} fill="#f2f5f8">
         {value >= 100 ? Math.round(value).toLocaleString() : value.toFixed(value < 10 ? 1 : 0)}
       </text>
-      <text y={19} textAnchor="middle" fontFamily="var(--font-mono)" fontSize={7.5} letterSpacing="1.5" fill="rgb(244 237 224 / 0.6)">
+      <text y={19} textAnchor="middle" fontFamily="var(--font-mono)" fontSize={7.5} letterSpacing="1.5" fill="rgb(242 245 248 / 0.6)">
         {unit}
       </text>
-      <text y={r + 14} textAnchor="middle" fontFamily="var(--font-mono)" fontSize={8} letterSpacing="2" fill="rgb(244 237 224 / 0.7)">
+      <text y={r + 14} textAnchor="middle" fontFamily="var(--font-mono)" fontSize={8} letterSpacing="2" fill="rgb(242 245 248 / 0.7)">
         {label}
       </text>
     </g>
@@ -183,17 +183,17 @@ export default function LaunchSequence({ spec, realEvents, autoPlay = false }: {
       <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full select-none" role="img" aria-label={`${spec.name} ascent to orbit, ${formatT(t)}`}>
         <defs>
           <linearGradient id="ls-sky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor={mixHex("#2c5a8f", "#02040a", altF)} />
+            <stop offset="0" stopColor={mixHex("#2c5a8f", "#010203", altF)} />
             <stop offset="1" stopColor={mixHex("#8fb6dc", "#0b1a33", altF)} />
           </linearGradient>
           <radialGradient id="ls-glow">
             <stop offset="0" stopColor="#fff3d1" />
             <stop offset="0.35" stopColor="#ffb05a" />
-            <stop offset="1" stopColor="#ff685b" stopOpacity="0" />
+            <stop offset="1" stopColor="#7cc4ff" stopOpacity="0" />
           </radialGradient>
           <linearGradient id="ls-atmo" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#8cb8d8" stopOpacity="0" />
-            <stop offset="1" stopColor="#8cb8d8" stopOpacity="0.55" />
+            <stop offset="0" stopColor="#8a94a3" stopOpacity="0" />
+            <stop offset="1" stopColor="#8a94a3" stopOpacity="0.55" />
           </linearGradient>
         </defs>
 
@@ -202,7 +202,7 @@ export default function LaunchSequence({ spec, realEvents, autoPlay = false }: {
         {/* stars fade in above ~40 km */}
         <g opacity={clamp01((alt - 35) / 40)}>
           {Array.from({ length: 70 }).map((_, i) => (
-            <circle key={i} cx={(i * 137.5) % W} cy={(i * 59.3) % (H * 0.7)} r={i % 7 === 0 ? 1.3 : 0.7} fill="#f4ede0" opacity={0.4 + ((i * 17) % 10) / 20} />
+            <circle key={i} cx={(i * 137.5) % W} cy={(i * 59.3) % (H * 0.7)} r={i % 7 === 0 ? 1.3 : 0.7} fill="#f2f5f8" opacity={0.4 + ((i * 17) % 10) / 20} />
           ))}
         </g>
 
@@ -231,8 +231,8 @@ export default function LaunchSequence({ spec, realEvents, autoPlay = false }: {
         </g>
 
         {/* planned and flown path */}
-        <path d={plannedPath} fill="none" stroke="rgb(244 237 224 / 0.18)" strokeDasharray="3 5" />
-        {flownPath && <path d={flownPath} fill="none" stroke="#ff685b" strokeWidth={2} strokeLinecap="round" />}
+        <path d={plannedPath} fill="none" stroke="rgb(242 245 248 / 0.18)" strokeDasharray="3 5" />
+        {flownPath && <path d={flownPath} fill="none" stroke="#7cc4ff" strokeWidth={2} strokeLinecap="round" />}
 
         {/* returning first stage */}
         {booster && booster.f < 1 && (
@@ -256,11 +256,11 @@ export default function LaunchSequence({ spec, realEvents, autoPlay = false }: {
             </>
           )}
           {/* upper stage + fairing */}
-          <rect x={-3.5} y={-16} width={7} height={staged ? 22 : 12} rx={1.5} fill="#f4ede0" />
-          <path d="M-3.5 -16 Q0 -26 3.5 -16 Z" fill={t > (p.fairingT ?? Infinity) ? "#c8ccd4" : "#f4ede0"} />
+          <rect x={-3.5} y={-16} width={7} height={staged ? 22 : 12} rx={1.5} fill="#f2f5f8" />
+          <path d="M-3.5 -16 Q0 -26 3.5 -16 Z" fill={t > (p.fairingT ?? Infinity) ? "#c8ccd4" : "#f2f5f8"} />
           {/* first stage until separation */}
           {!staged && <rect x={-4} y={-4} width={8} height={24} rx={1.5} fill="#e9e4da" />}
-          {!staged && <rect x={-4} y={-4} width={8} height={2} fill="#ff685b" opacity={0.8} />}
+          {!staged && <rect x={-4} y={-4} width={8} height={2} fill="#7cc4ff" opacity={0.8} />}
         </g>
 
         {/* readouts */}
@@ -268,16 +268,16 @@ export default function LaunchSequence({ spec, realEvents, autoPlay = false }: {
         <Dial x={160} value={alt} max={Math.max(220, p.targetAltKm * 1.1)} label="ALTITUDE" unit="KM" />
 
         {/* T-clock + caption */}
-        <text x={W - 24} y={44} textAnchor="end" fontFamily="var(--font-mono)" fontSize={30} fill="#ff685b">
+        <text x={W - 24} y={44} textAnchor="end" fontFamily="var(--font-mono)" fontSize={30} fill="#7cc4ff">
           {formatT(t)}
         </text>
         {cur && (
           <g key={cur.label + cur.t}>
-            <text x={W - 24} y={68} textAnchor="end" fontFamily="var(--font-mono)" fontSize={11} letterSpacing="2.5" fill="#f4ede0" className="rp-fade-in">
+            <text x={W - 24} y={68} textAnchor="end" fontFamily="var(--font-mono)" fontSize={11} letterSpacing="2.5" fill="#f2f5f8" className="rp-fade-in">
               {cur.label.toUpperCase()}
             </text>
             {cur.detail && (
-              <text x={W - 24} y={86} textAnchor="end" fontSize={11} fill="rgb(244 237 224 / 0.7)" className="rp-fade-in">
+              <text x={W - 24} y={86} textAnchor="end" fontSize={11} fill="rgb(242 245 248 / 0.7)" className="rp-fade-in">
                 {cur.detail.length > 70 ? `${cur.detail.slice(0, 68)}…` : cur.detail}
               </text>
             )}
@@ -286,8 +286,8 @@ export default function LaunchSequence({ spec, realEvents, autoPlay = false }: {
 
         {/* event rail */}
         <g>
-          <line x1={30} x2={W - 30} y1={H - 14} y2={H - 14} stroke="rgb(244 237 224 / 0.15)" />
-          <line x1={30} x2={railX(Math.min(t, p.duration))} y1={H - 14} y2={H - 14} stroke="#ff685b" strokeWidth={2} />
+          <line x1={30} x2={W - 30} y1={H - 14} y2={H - 14} stroke="rgb(242 245 248 / 0.15)" />
+          <line x1={30} x2={railX(Math.min(t, p.duration))} y1={H - 14} y2={H - 14} stroke="#7cc4ff" strokeWidth={2} />
           {rail.map((e, i) => {
             const passed = t >= e.t;
             const isCur = cur === e;
@@ -297,8 +297,8 @@ export default function LaunchSequence({ spec, realEvents, autoPlay = false }: {
                 cx={railX(e.t)}
                 cy={H - 14}
                 r={isCur ? 5 : 3.2}
-                fill={passed ? "#ff685b" : "#0d1722"}
-                stroke={passed ? "#ff685b" : "rgb(244 237 224 / 0.45)"}
+                fill={passed ? "#7cc4ff" : "#05080d"}
+                stroke={passed ? "#7cc4ff" : "rgb(242 245 248 / 0.45)"}
                 style={{ cursor: "pointer" }}
                 onClick={() => {
                   setPlaying(false);

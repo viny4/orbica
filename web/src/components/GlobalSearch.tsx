@@ -1,140 +1,111 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback, useId } from "react";
+// The ⌘K quick search: opens from the header button, ⌘K / Ctrl-K or "/".
+// Searches rockets, satellites (name or NORAD id), agencies, launches and
+// launch sites with thumbnails; arrow keys + Enter to open; Esc to close.
+// With an empty box it offers recent searches and quick jumps.
+
 import { useRouter } from "next/navigation";
-import { apiJSON, isAbort } from "@/lib/clientApi";
-import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { rpcCall } from "@/lib/db";
 
+type Kind = "rocket" | "satellite" | "agency" | "launch" | "site";
 interface Result {
-  kind: "rocket" | "satellite" | "agency";
-  slug: string;
+  kind: Kind;
+  key: string;
   name: string;
+  image: string | null;
+  sub: string | null;
 }
-const HREF: Record<Result["kind"], string> = {
-  rocket: "/rockets/",
-  satellite: "/satellites/",
-  agency: "/agencies/",
-};
-const KIND_LABEL: Record<Result["kind"], string> = {
-  rocket: "Rocket",
-  satellite: "Satellite",
-  agency: "Agency",
-};
 
-const SUGGESTIONS = ["ISS", "Falcon 9", "Starlink", "Hubble", "NASA", "Saturn V"];
+const HREF: Record<Kind, (k: string) => string> = {
+  rocket: (k) => `/rockets/${k}`,
+  satellite: (k) => `/satellites/${k}`,
+  agency: (k) => `/agencies/${k}`,
+  launch: (k) => `/launches/${k}`,
+  site: (k) => `/launch-sites/${k}`,
+};
+const LABEL: Record<Kind, string> = { satellite: "Satellite", rocket: "Rocket", agency: "Agency", launch: "Launch", site: "Launch site" };
+const ORDER: Kind[] = ["satellite", "rocket", "agency", "launch", "site"];
+const JUMPS = [
+  { label: "What's over me?", href: "/sky" },
+  { label: "Live tracker", href: "/track" },
+  { label: "Upcoming launches", href: "/upcoming" },
+  { label: "Launch sites", href: "/launch-sites" },
+  { label: "Timeline", href: "/timeline" },
+];
+const RECENT_KEY = "orbica.search.recent";
 
-// Global command-palette search: a header trigger + a modal openable from any
-// page via the button, ⌘K / Ctrl-K, or "/". Each keystroke supersedes the last
-// request (so a slow response can never overwrite newer results), repeated
-// queries come from cache, and the /search page remains the shareable view.
 export default function GlobalSearch() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Result[]>([]);
+  const [busy, setBusy] = useState(false);
   const [active, setActive] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [recent, setRecent] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const listId = useId();
-  useFocusTrap(dialogRef, open);
+  const seq = useRef(0);
 
-  const close = useCallback(() => {
-    setOpen(false);
-    setQ("");
-    setResults([]);
-    setActive(0);
-    setFailed(false);
-  }, []);
-
-  // Open/close hotkeys.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement;
-      const typing = el?.tagName === "INPUT" || el?.tagName === "TEXTAREA" || el?.isContentEditable;
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement)?.tagName ?? "") || (e.target as HTMLElement)?.isContentEditable;
       if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing && !open)) {
         e.preventDefault();
-        setOpen((o) => !o);
-      } else if (e.key === "Escape" && open) {
-        close();
-      }
+        setOpen(true);
+      } else if (e.key === "Escape" && open) setOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, close]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
-    inputRef.current?.focus();
-    const prev = document.body.style.overflow;
+    try {
+      setRecent(JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"));
+    } catch {
+      /* ignore */
+    }
+    setTimeout(() => inputRef.current?.focus(), 0);
     document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = prev;
+      document.body.style.overflow = "";
     };
   }, [open]);
 
-  // Debounced, cancellable query.
   useEffect(() => {
-    const term = q.trim();
-    if (term.length < 2) {
+    const t = q.trim();
+    if (t.length < 2) {
       setResults([]);
-      setLoading(false);
-      setFailed(false);
       return;
     }
-    setLoading(true);
-    const ctrl = new AbortController();
-    const t = setTimeout(async () => {
-      try {
-        const data = await apiJSON<Result[]>(`/api/v1/search?q=${encodeURIComponent(term)}`, { signal: ctrl.signal });
-        setResults(Array.isArray(data) ? data.slice(0, 12) : []);
-        setActive(0);
-        setFailed(false);
-        setLoading(false);
-      } catch (e) {
-        if (isAbort(e)) return; // superseded by a newer keystroke
-        setResults([]);
-        setFailed(true);
-        setLoading(false);
-      }
-    }, 160);
-    return () => {
-      clearTimeout(t);
-      ctrl.abort();
-    };
+    const id = ++seq.current;
+    setBusy(true);
+    const timer = setTimeout(() => {
+      rpcCall<Result[]>("api_search_v2", { p1: t }, 0)
+        .then((r) => id === seq.current && (setResults(r), setActive(0)))
+        .catch(() => id === seq.current && setResults([]))
+        .finally(() => id === seq.current && setBusy(false));
+    }, 180);
+    return () => clearTimeout(timer);
   }, [q]);
 
-  const go = useCallback(
-    (r: Result) => {
-      router.push(`${HREF[r.kind]}${r.slug}`);
-      close();
-    },
-    [router, close],
-  );
+  const ordered = useMemo(() => ORDER.flatMap((k) => results.filter((r) => r.kind === k)), [results]);
 
-  const searchAll = useCallback(() => {
-    const term = q.trim();
-    if (!term) return;
-    router.push(`/search?q=${encodeURIComponent(term)}`);
-    close();
-  }, [q, router, close]);
-
-  const onInputKey = (e: React.KeyboardEvent) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setActive((a) => Math.min(a + 1, results.length - 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setActive((a) => Math.max(a - 1, 0));
-    } else if (e.key === "Enter") {
-      if (results[active]) go(results[active]);
-      else searchAll();
+  const go = (href: string) => {
+    const t = q.trim();
+    if (t.length >= 2) {
+      const next = [t, ...recent.filter((r) => r.toLowerCase() !== t.toLowerCase())].slice(0, 6);
+      try {
+        localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      } catch {
+        /* storage blocked */
+      }
     }
+    setOpen(false);
+    setQ("");
+    router.push(href);
   };
-
-  const term = q.trim();
-  const optionId = (i: number) => `${listId}-opt-${i}`;
 
   return (
     <>
@@ -153,9 +124,8 @@ export default function GlobalSearch() {
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm" onMouseDown={close}>
+        <div className="sky-panel-in fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm" onMouseDown={() => setOpen(false)}>
           <div
-            ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="Search the catalogue"
@@ -171,66 +141,88 @@ export default function GlobalSearch() {
                 ref={inputRef}
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                onKeyDown={onInputKey}
-                placeholder="Search rockets, satellites, agencies…"
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setActive((a) => Math.min(ordered.length - 1, a + 1));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setActive((a) => Math.max(0, a - 1));
+                  } else if (e.key === "Enter") {
+                    if (ordered[active]) go(HREF[ordered[active].kind](ordered[active].key));
+                    else if (q.trim().length >= 2) go(`/search?q=${encodeURIComponent(q.trim())}`);
+                  }
+                }}
+                placeholder="Search rockets, satellites, agencies, launches…"
                 role="combobox"
-                aria-expanded={results.length > 0}
-                aria-controls={listId}
-                aria-activedescendant={results[active] ? optionId(active) : undefined}
-                aria-autocomplete="list"
-                autoComplete="off"
-                spellCheck={false}
+                aria-expanded={ordered.length > 0}
                 className="min-w-0 flex-1 bg-transparent py-4 text-lg font-light outline-none placeholder:text-ink-4"
               />
-              {loading && <span className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border border-ink-4 border-t-accent" aria-hidden />}
-              <button onClick={close} className="shrink-0 rounded-sm border border-line-strong px-1.5 py-0.5 text-[10px] text-ink-4 hover:text-ink" aria-label="Close search">
-                esc
-              </button>
+              <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-4">{busy ? "…" : "Esc"}</span>
             </div>
 
-            <div className="max-h-[60vh] overflow-y-auto overscroll-contain">
-              {term.length < 2 ? (
-                <div className="px-5 py-6">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-ink-4">Try</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {SUGGESTIONS.map((s) => (
-                      <button key={s} onClick={() => setQ(s)} className="border border-line px-3 py-1.5 text-sm text-ink-2 transition-colors hover:border-accent/50 hover:text-ink">
-                        {s}
-                      </button>
-                    ))}
+            <div className="max-h-[60vh] overflow-y-auto">
+              {q.trim().length < 2 ? (
+                <div className="space-y-5 p-4 sm:p-5">
+                  {recent.length > 0 && (
+                    <div>
+                      <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.22em] text-ink-4">Recent</p>
+                      <div className="flex flex-wrap gap-2">
+                        {recent.map((r) => (
+                          <button key={r} type="button" onClick={() => setQ(r)} className="border border-line px-2.5 py-1 text-sm text-ink-2 hover:border-accent/60 hover:text-ink">
+                            {r}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div>
+                    <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.22em] text-ink-4">Jump to</p>
+                    <div className="flex flex-wrap gap-2">
+                      {JUMPS.map((j) => (
+                        <button key={j.href} type="button" onClick={() => go(j.href)} className="border border-line px-2.5 py-1 text-sm text-ink-3 hover:border-accent/60 hover:text-ink">
+                          {j.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              ) : failed ? (
-                <div className="px-5 py-8 text-center text-sm text-ink-3">Search is unavailable right now — try again in a moment.</div>
-              ) : loading && results.length === 0 ? (
-                <div className="px-5 py-8 text-center font-mono text-[11px] uppercase tracking-[0.2em] text-ink-4">Searching…</div>
-              ) : results.length === 0 ? (
-                <div className="px-5 py-8 text-center text-sm text-ink-3">No matches for “{term}”.</div>
+              ) : ordered.length === 0 ? (
+                <p className="p-5 text-sm text-ink-3">{busy ? "Searching…" : `Nothing matches “${q.trim()}”.`}</p>
               ) : (
-                <ul id={listId} role="listbox" aria-label="Results" className="py-2">
-                  {results.map((r, i) => (
-                    <li key={`${r.kind}-${r.slug}`} id={optionId(i)} role="option" aria-selected={i === active}>
+                <ul className="p-2">
+                  {ordered.map((r, i) => (
+                    <li key={`${r.kind}-${r.key}`}>
                       <button
-                        tabIndex={-1}
+                        type="button"
+                        onClick={() => go(HREF[r.kind](r.key))}
                         onMouseEnter={() => setActive(i)}
-                        onClick={() => go(r)}
-                        className={`flex w-full items-center justify-between gap-4 px-5 py-2.5 text-left ${i === active ? "bg-white/[0.06]" : ""}`}
+                        className={`flex w-full items-center gap-3 px-2.5 py-2 text-left transition-colors ${i === active ? "bg-accent/10" : "hover:bg-surface-2"}`}
                       >
-                        <span className={`truncate font-light ${i === active ? "text-accent" : ""}`}>{r.name}</span>
-                        <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-4">{KIND_LABEL[r.kind]}</span>
+                        <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden border border-line bg-void">
+                          {r.image ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={r.image} alt="" loading="lazy" className={`h-full w-full ${r.kind === "agency" || r.kind === "launch" ? "object-contain p-1" : "object-cover"}`} />
+                          ) : (
+                            <span className="font-mono text-[8px] uppercase text-ink-4">{LABEL[r.kind].slice(0, 3)}</span>
+                          )}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className={`block truncate ${i === active ? "text-accent" : "text-ink"}`}>{r.name}</span>
+                          <span className="block truncate font-mono text-[10px] uppercase tracking-[0.1em] text-ink-4">
+                            {LABEL[r.kind]}
+                            {r.sub ? ` · ${r.sub}` : ""}
+                          </span>
+                        </span>
                       </button>
                     </li>
                   ))}
                 </ul>
               )}
             </div>
-
-            {results.length > 0 && (
-              <button
-                onClick={searchAll}
-                className="w-full border-t border-line px-5 py-3 text-left font-mono text-[11px] uppercase tracking-[0.2em] text-ink-3 hover:text-ink"
-              >
-                View all results →
+            {q.trim().length >= 2 && (
+              <button type="button" onClick={() => go(`/search?q=${encodeURIComponent(q.trim())}`)} className="block w-full border-t border-line px-5 py-2.5 text-left font-mono text-[10px] uppercase tracking-[0.18em] text-ink-3 hover:text-accent">
+                See all results for “{q.trim()}” →
               </button>
             )}
           </div>

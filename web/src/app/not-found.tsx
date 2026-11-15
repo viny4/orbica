@@ -12,10 +12,10 @@ export default function NotFound() {
   return (
     <div className="shell flex min-h-[78vh] flex-col items-center justify-center pt-24 text-center">
       <div className="relative mb-10 h-40 w-40" aria-hidden>
-        <div className="absolute inset-8 rounded-full bg-[radial-gradient(circle_at_35%_30%,#2f5ea3,#142130_70%)] shadow-[0_0_60px_rgba(140,184,216,0.22)]" />
+        <div className="absolute inset-8 rounded-full bg-[radial-gradient(circle_at_35%_30%,#2f5ea3,#0b1119_70%)] shadow-[0_0_60px_rgba(138,148,163,0.22)]" />
         <div className="absolute inset-0 rounded-full border border-line-strong [transform:rotateX(70deg)]" />
         <div className="absolute inset-0 motion-safe:animate-[orbit-spin_9s_linear_infinite]">
-          <span className="absolute left-1/2 top-0 h-2 w-2 -translate-x-1/2 rounded-full bg-accent shadow-[0_0_12px_#ff685b]" />
+          <span className="absolute left-1/2 top-0 h-2 w-2 -translate-x-1/2 rounded-full bg-accent shadow-[0_0_12px_#7cc4ff]" />
         </div>
       </div>
       <p className="eyebrow">Error 404 · signal lost</p>

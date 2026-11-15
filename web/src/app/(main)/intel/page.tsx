@@ -118,9 +118,9 @@ export default async function IntelPage() {
       <JsonLd data={faqSchema(FAQ)} />
 
       <header className="mb-10 sm:mb-12">
-        <Eyebrow>Space intelligence · computed from public orbit data</Eyebrow>
-        <h1 className="mt-4 text-title font-light uppercase tracking-tight text-balance">Space Intelligence</h1>
-        <p className="mt-5 max-w-2xl leading-relaxed text-ink-2">
+        <p className="font-mono text-[10px] uppercase tracking-[0.26em] text-accent">Space intelligence · computed from public orbit data</p>
+        <h1 className="rise mt-3 max-w-4xl text-[clamp(2rem,1.2rem+3vw,3.75rem)] font-light leading-[1.05] tracking-tight text-balance">What&apos;s happening in orbit right now.</h1>
+        <p className="mt-4 max-w-3xl text-lg font-light leading-relaxed text-ink-2">
           Three things shape life in orbit: the Sun&apos;s weather, the slow pull of the atmosphere, and the traffic.
           We work all three out from the public satellite catalogue, and explain what every number means.
         </p>

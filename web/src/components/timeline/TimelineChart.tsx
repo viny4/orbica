@@ -65,8 +65,8 @@ export function TimelineChart({ years }: { years: YearSummary[] }) {
           const x1 = Math.min(W, x(d + 10));
           return (
             <g key={d}>
-              {i % 2 === 0 && <rect x={x0} y={TOP - 8} width={x1 - x0} height={PLOT + 8} fill="rgb(244 237 224 / 0.025)" />}
-              <text x={x0 + 4} y={H - 8} fontSize="11" fill="rgb(244 237 224 / 0.5)" fontFamily="var(--font-mono, monospace)">
+              {i % 2 === 0 && <rect x={x0} y={TOP - 8} width={x1 - x0} height={PLOT + 8} fill="rgb(242 245 248 / 0.025)" />}
+              <text x={x0 + 4} y={H - 8} fontSize="11" fill="rgb(242 245 248 / 0.5)" fontFamily="var(--font-mono, monospace)">
                 {d}s
               </text>
             </g>
@@ -76,13 +76,13 @@ export function TimelineChart({ years }: { years: YearSummary[] }) {
         {/* recessive gridlines */}
         {[0.5, 1].map((f) => (
           <g key={f}>
-            <line x1={0} x2={W} y1={TOP + PLOT - f * PLOT} y2={TOP + PLOT - f * PLOT} stroke="rgb(244 237 224 / 0.07)" />
-            <text x={W - 2} y={TOP + PLOT - f * PLOT - 4} fontSize="10" textAnchor="end" fill="rgb(244 237 224 / 0.4)" fontFamily="var(--font-mono, monospace)">
+            <line x1={0} x2={W} y1={TOP + PLOT - f * PLOT} y2={TOP + PLOT - f * PLOT} stroke="rgb(242 245 248 / 0.07)" />
+            <text x={W - 2} y={TOP + PLOT - f * PLOT - 4} fontSize="10" textAnchor="end" fill="rgb(242 245 248 / 0.4)" fontFamily="var(--font-mono, monospace)">
               {Math.round(f * max)}
             </text>
           </g>
         ))}
-        <line x1={0} x2={W} y1={TOP + PLOT} y2={TOP + PLOT} stroke="rgb(244 237 224 / 0.25)" />
+        <line x1={0} x2={W} y1={TOP + PLOT} y2={TOP + PLOT} stroke="rgb(242 245 248 / 0.25)" />
 
         {/* bars: rounded data-end, anchored to the baseline */}
         {data.map((d) => {
@@ -93,7 +93,7 @@ export function TimelineChart({ years }: { years: YearSummary[] }) {
             <path
               key={d.launch_year}
               d={roundedTop(x(d.launch_year) + (slot - barW) / 2, TOP + PLOT - bh, barW, bh, Math.min(2, barW / 2))}
-              fill={on ? "#ff685b" : "#8cb8d8"}
+              fill={on ? "#7cc4ff" : "#8a94a3"}
               fillOpacity={on ? 1 : current ? 0.45 : hover != null ? 0.45 : 0.8}
               style={{ transition: "fill-opacity 150ms" }}
             />
@@ -106,21 +106,21 @@ export function TimelineChart({ years }: { years: YearSummary[] }) {
           y={TOP + PLOT - h(peak.total_launches) - 6}
           fontSize="11"
           textAnchor="end"
-          fill="rgb(244 237 224 / 0.85)"
+          fill="rgb(242 245 248 / 0.85)"
           fontFamily="var(--font-mono, monospace)"
         >
           {peak.total_launches} in {peak.launch_year}
         </text>
 
         {/* milestone rail */}
-        <line x1={0} x2={W} y1={14} y2={14} stroke="rgb(244 237 224 / 0.1)" />
+        <line x1={0} x2={W} y1={14} y2={14} stroke="rgb(242 245 248 / 0.1)" />
         {MILESTONES.filter((m) => m.year >= first && m.year <= thisYear).map((m) => {
           const cx = x(m.year) + slot / 2;
           const on = hover === m.year;
           return (
             <g key={m.year}>
-              <line x1={cx} x2={cx} y1={14} y2={TOP + PLOT - h(byYear.get(m.year)?.total_launches ?? 0)} stroke="#ff685b" strokeOpacity={on ? 0.7 : 0.18} strokeDasharray="2 3" />
-              <circle cx={cx} cy={14} r={on ? 6 : 4.5} fill={on ? "#ff685b" : "#0d1722"} stroke="#ff685b" strokeWidth={1.5} />
+              <line x1={cx} x2={cx} y1={14} y2={TOP + PLOT - h(byYear.get(m.year)?.total_launches ?? 0)} stroke="#7cc4ff" strokeOpacity={on ? 0.7 : 0.18} strokeDasharray="2 3" />
+              <circle cx={cx} cy={14} r={on ? 6 : 4.5} fill={on ? "#7cc4ff" : "#05080d"} stroke="#7cc4ff" strokeWidth={1.5} />
             </g>
           );
         })}

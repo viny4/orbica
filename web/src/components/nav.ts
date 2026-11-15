@@ -25,6 +25,7 @@ export const NAV: NavEntry[] = [
     items: [
       { label: "Upcoming", href: "/upcoming", description: "Live countdowns" },
       { label: "Timeline", href: "/timeline", description: "1957 to today, by year" },
+      { label: "Launch sites", href: "/launch-sites", description: "Every pad on Earth, on a globe" },
       { label: "On this day", href: "/on-this-day", description: "Launches on today's date" },
       { label: "Failures", href: "/failures", description: "The anomaly archive" },
     ],

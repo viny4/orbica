@@ -38,7 +38,7 @@ export function LaunchHistogram({ years, className = "" }: { years: YearSummary[
         </linearGradient>
       </defs>
       {[0.25, 0.5, 0.75].map((f) => (
-        <line key={f} x1="0" x2={W} y1={(H - PAD_B) * f} y2={(H - PAD_B) * f} stroke="rgb(244 237 224 / 0.07)" />
+        <line key={f} x1="0" x2={W} y1={(H - PAD_B) * f} y2={(H - PAD_B) * f} stroke="rgb(242 245 248 / 0.07)" />
       ))}
       {data.map((d, i) => {
         const h = Math.max(1, (d.total_launches / max) * (H - PAD_B - 6));
@@ -59,8 +59,8 @@ export function LaunchHistogram({ years, className = "" }: { years: YearSummary[
         const x = (t - first) * slot;
         return (
           <g key={t}>
-            <line x1={x} x2={x} y1={H - PAD_B} y2={H - PAD_B + 4} stroke="rgb(244 237 224 / 0.3)" />
-            <text x={x} y={H - 3} fill="rgb(244 237 224 / 0.56)" fontSize="10" fontFamily="var(--font-mono)" textAnchor="middle">
+            <line x1={x} x2={x} y1={H - PAD_B} y2={H - PAD_B + 4} stroke="rgb(242 245 248 / 0.3)" />
+            <text x={x} y={H - 3} fill="rgb(242 245 248 / 0.56)" fontSize="10" fontFamily="var(--font-mono)" textAnchor="middle">
               {t}
             </text>
           </g>

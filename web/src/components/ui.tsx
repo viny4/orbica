@@ -34,14 +34,12 @@ export function PageHeader({
       )}
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
         <div className="min-w-0 max-w-4xl">
-          {eyebrow && <Eyebrow>{eyebrow}</Eyebrow>}
-          <h1 className="mt-4 text-title font-light uppercase tracking-tight text-balance break-words">
-            {title}
-          </h1>
+          {eyebrow && <p className="font-mono text-[10px] uppercase tracking-[0.26em] text-accent">{eyebrow}</p>}
+          <h1 className="rise mt-3 text-[clamp(2rem,1.2rem+3vw,3.75rem)] font-light leading-[1.05] tracking-tight text-balance break-words">{title}</h1>
         </div>
         {actions && <div className="flex shrink-0 flex-wrap gap-3">{actions}</div>}
       </div>
-      {meta && <div className="mt-5 text-sm text-ink-3">{meta}</div>}
+      {meta && <div className="mt-4 max-w-3xl text-lg font-light leading-relaxed text-ink-2">{meta}</div>}
     </header>
   );
 }

@@ -11,55 +11,55 @@
   --font-serif: var(--font-sora), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-dm-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Palette: deep navy (#142130), warm cream (#F4EDE0), coral (#FF685B).
+  /* Palette: deep navy (#0b1119), warm cream (#F2F5F8), coral (#7CC4FF).
      JS consumers (SVG charts, three.js scenes) import the same values from
      lib/palette.ts — keep the two in sync. */
 
   /* Surfaces, darkest to lightest. The page sits on a navy a step deeper than
-     #142130 so cards on it still read as raised. */
-  --color-void: #0d1722;
-  --color-surface: #142130;
-  --color-surface-2: #1b2b3e;
-  --color-surface-3: #233649;
+     #0b1119 so cards on it still read as raised. */
+  --color-void: #05080d;
+  --color-surface: #0b1119;
+  --color-surface-2: #111a26;
+  --color-surface-3: #18243a;
 
   /* Hairlines: cream at low alpha, so borders stay warm instead of blue-grey. */
-  --color-line: rgb(244 237 224 / 0.1);
-  --color-line-strong: rgb(244 237 224 / 0.2);
+  --color-line: rgb(242 245 248 / 0.09);
+  --color-line-strong: rgb(242 245 248 / 0.18);
 
   /* Text, in four steps of emphasis. Even the faintest step clears WCAG AA
-     (4.5:1) for small text up to surface-2: on the card surface (#142130)
+     (4.5:1) for small text up to surface-2: on the card surface (#0b1119)
      ink-4 ≈ 5.0:1, ink-3 ≈ 6.5:1, ink-2 ≈ 9.0:1, ink ≈ 14:1. Anything dimmer
      is decoration and must be aria-hidden. */
-  --color-ink: #f4ede0;
-  --color-ink-2: rgb(244 237 224 / 0.78);
-  --color-ink-3: rgb(244 237 224 / 0.64);
-  --color-ink-4: rgb(244 237 224 / 0.56);
+  --color-ink: #f2f5f8;
+  --color-ink-2: rgb(242 245 248 / 0.78);
+  --color-ink-3: rgb(242 245 248 / 0.62);
+  --color-ink-4: rgb(242 245 248 / 0.5);
 
-  /* Signal colours. Coral is the brand highlight (5.7:1 on surface) — keep it
+  /* Signal colours. Ice blue is the brand highlight (2026-11: replaced coral) (5.7:1 on surface) — keep it
      to ~5-10% of a screen: primary actions, live/launch moments, the one
      number that matters. Text on a coral fill must be navy, never white
      (white on coral is 2.8:1). Steel blue is the cool secondary for data and
      supporting accents. Danger is a rose, 20° of hue away from coral, so a
      failure never reads as a brand highlight — still pair it with a label. */
-  --color-accent: #ff685b;
-  --color-accent-blue: #8cb8d8;
+  --color-accent: #7cc4ff;
+  --color-accent-blue: #8a94a3;
   --color-success: #34d399;
-  --color-danger: #ff4d79;
+  --color-danger: #f87171;
   --color-warning: #f5b841;
 
   /* Tailwind's white/black now mean cream/deep navy, so the many text-white,
      bg-white/10 and bg-black/60 utilities follow the palette automatically. */
-  --color-white: #f4ede0;
-  --color-black: #08111b;
+  --color-white: #f2f5f8;
+  --color-black: #020407;
 
   /* Legacy aliases (pre-token markup and inline styles still reference these). */
-  --color-space-bg: #0d1722;
-  --color-space-panel: #142130;
-  --color-space-border: #26384c;
-  --color-space-accent: #8cb8d8;
-  --color-space-accent-2: #ff685b;
-  --color-space-text: #f4ede0;
-  --color-space-muted: #a8a397;
+  --color-space-bg: #05080d;
+  --color-space-panel: #0b1119;
+  --color-space-border: #1c2633;
+  --color-space-accent: #8a94a3;
+  --color-space-accent-2: #7cc4ff;
+  --color-space-text: #f2f5f8;
+  --color-space-muted: #8a94a3;
 
   /* Fluid type: scales with the viewport between phone and desktop sizes. */
   --text-display: clamp(2.4rem, 1.2rem + 4.8vw, 5.75rem);
@@ -112,14 +112,14 @@ h1, h2, .font-serif {
 
 body {
   background-image:
-    radial-gradient(ellipse 80% 50% at 20% -10%, rgb(140 184 216 / 0.08), transparent 60%),
-    radial-gradient(ellipse 60% 40% at 85% -5%, rgb(255 104 91 / 0.06), transparent 55%);
+    radial-gradient(ellipse 80% 50% at 20% -10%, rgb(138 148 163 / 0.08), transparent 60%),
+    radial-gradient(ellipse 60% 40% at 85% -5%, rgb(124 196 255 / 0.06), transparent 55%);
   background-repeat: no-repeat;
   text-rendering: optimizeLegibility;
 }
 
 ::selection {
-  background: rgb(255 104 91 / 0.32);
+  background: rgb(124 196 255 / 0.32);
   color: #fffaf1;
 }
 
@@ -143,7 +143,7 @@ body {
   /* Thin, quiet scrollbars that match the instrument-panel look. */
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgb(244 237 224 / 0.2) transparent;
+    scrollbar-color: rgb(242 245 248 / 0.2) transparent;
   }
 }
 
@@ -177,7 +177,7 @@ body {
     position: relative;
     display: block;
     border: 1px solid var(--color-line);
-    background: linear-gradient(180deg, rgb(244 237 224 / 0.03), rgb(244 237 224 / 0.01));
+    background: linear-gradient(180deg, rgb(242 245 248 / 0.03), rgb(242 245 248 / 0.01));
   }
   .card-link {
     transition:
@@ -186,8 +186,8 @@ body {
       transform var(--dur) var(--ease-out-expo);
   }
   .card-link:hover {
-    border-color: rgb(255 104 91 / 0.45);
-    background-color: rgb(255 104 91 / 0.035);
+    border-color: rgb(124 196 255 / 0.45);
+    background-color: rgb(124 196 255 / 0.035);
   }
   .card-link:active {
     transform: translateY(1px);
@@ -244,7 +244,7 @@ body {
   }
   .btn-primary {
     background: var(--color-accent);
-    color: #142130;
+    color: #0b1119;
   }
   .btn-primary:hover {
     background: var(--color-ink);
@@ -252,12 +252,12 @@ body {
   .btn-secondary {
     border-color: var(--color-line-strong);
     color: var(--color-ink);
-    background: rgb(13 23 34 / 0.4);
+    background: rgb(5 8 13 / 0.4);
     backdrop-filter: blur(6px);
   }
   .btn-secondary:hover {
-    border-color: rgb(244 237 224 / 0.6);
-    background: rgb(244 237 224 / 0.05);
+    border-color: rgb(242 245 248 / 0.6);
+    background: rgb(242 245 248 / 0.05);
   }
   .btn-ghost {
     min-height: 0;
@@ -314,8 +314,8 @@ body {
   /* Faint coordinate grid — orbital-chart texture behind hero/feature areas. */
   .grid-lines {
     background-image:
-      linear-gradient(rgb(244 237 224 / 0.05) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(244 237 224 / 0.05) 1px, transparent 1px);
+      linear-gradient(rgb(242 245 248 / 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(242 245 248 / 0.05) 1px, transparent 1px);
     background-size: 64px 64px;
   }
 
@@ -447,4 +447,105 @@ body {
     opacity: 1;
     transform: none;
   }
+}
+
+/* ── Your Sky map markers ───────────────────────────────────────────────────
+   The observer is white (a place, not a satellite); satellites are dots
+   coloured by elevation; the selected satellite and its pass are coral. */
+.sky-observer {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+.sky-observer-dot {
+  position: absolute;
+  inset: 4px;
+  border-radius: 9999px;
+  background: #f2f5f8;
+  box-shadow: 0 0 0 2px #05080d, 0 0 12px rgb(242 245 248 / 0.7);
+}
+.sky-observer-pulse {
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 1.5px solid rgb(242 245 248 / 0.8);
+  animation: sky-pulse 2.4s ease-out infinite;
+}
+.sky-observer-label {
+  position: absolute;
+  left: 22px;
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  padding: 2px 6px;
+  background: rgb(5 8 13 / 0.85);
+  border: 1px solid rgb(242 245 248 / 0.25);
+  color: #f2f5f8;
+  font: 500 10px/1.4 var(--font-mono, ui-monospace, monospace);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+@keyframes sky-pulse {
+  from { transform: scale(0.6); opacity: 1; }
+  to { transform: scale(1.6); opacity: 0; }
+}
+.sky-mark {
+  position: relative;
+  pointer-events: none;
+}
+.sky-mark-dot {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: #05080d;
+  border: 2px solid #7cc4ff;
+}
+.sky-mark-max .sky-mark-dot { background: #7cc4ff; }
+.sky-mark-label {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  padding: 1px 5px;
+  background: rgb(5 8 13 / 0.85);
+  color: #f2f5f8;
+  font: 500 10px/1.4 var(--font-mono, ui-monospace, monospace);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sky-observer-pulse { animation: none; opacity: 0.5; }
+}
+/* selected satellite callout on the Your Sky map */
+.sky-sat { position: relative; width: 56px; height: 56px; pointer-events: none; }
+.sky-sat-icon { position: absolute; inset: 0; width: 56px; height: 56px; filter: drop-shadow(0 0 6px rgb(124 196 255 / 0.55)); transition: transform 0.3s ease; }
+.sky-sat-line { position: absolute; left: 40px; bottom: 40px; width: 22px; height: 1px; background: #7cc4ff; transform: rotate(-35deg); transform-origin: left bottom; }
+.sky-sat-box { position: absolute; left: 56px; bottom: 52px; white-space: nowrap; padding: 5px 8px; background: rgb(5 8 13 / 0.88); border: 1px solid rgb(124 196 255 / 0.6); font: 500 10px/1.45 var(--font-mono, ui-monospace, monospace); letter-spacing: 0.08em; text-transform: uppercase; }
+.sky-sat-box b { display: block; color: #7cc4ff; font-weight: 500; }
+.sky-sat-box i { display: block; color: #f2f5f8; font-style: normal; opacity: 0.8; }
+
+/* ── Your Sky: transitions, loading, 3D fan, ISS icon ─────────────────────── */
+@keyframes sky-panel-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.sky-panel-in { animation: sky-panel-in 0.24s ease-out both; }
+@keyframes sky-globe-breathe {
+  0%, 100% { opacity: 0.55; transform: translate(-50%, -50%) scale(0.98); }
+  50% { opacity: 0.9; transform: translate(-50%, -50%) scale(1); }
+}
+.sky-globe-skeleton {
+  position: absolute; left: 50%; top: 50%; width: min(56vh, 60vw); aspect-ratio: 1; border-radius: 9999px;
+  background: radial-gradient(circle at 38% 34%, #1e3a5f 0%, #0b1119 55%, #05080d 72%);
+  box-shadow: 0 0 80px 8px rgb(124 196 255 / 0.12), inset -30px -30px 80px rgb(0 0 0 / 0.6);
+  animation: sky-globe-breathe 2.4s ease-in-out infinite;
+}
+.sky-fan { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.sky-sat-icon, .sky-sat-model { transform: rotate(var(--sat-rot, 0deg)); }
+.sky-sat-model { position: absolute; inset: -20px; display: none; }
+.sky-sat.has-model .sky-sat-model { display: block; }
+.sky-sat.has-model .sky-sat-icon { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .sky-panel-in, .sky-globe-skeleton { animation: none; }
 }

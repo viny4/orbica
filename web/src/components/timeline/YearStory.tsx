@@ -336,12 +336,12 @@ function Calendar({
           {cells
             .filter((c) => c.date === 1)
             .map((c) => (
-              <text key={c.key} x={c.x} y={10} fontSize="8" fill="rgb(244 237 224 / 0.5)" fontFamily="var(--font-mono, monospace)">
+              <text key={c.key} x={c.x} y={10} fontSize="8" fill="rgb(242 245 248 / 0.5)" fontFamily="var(--font-mono, monospace)">
                 {MONTHS[c.month].slice(0, 3)}
               </text>
             ))}
           {["Mon", "Wed", "Fri"].map((d, i) => (
-            <text key={d} x={0} y={TOP + (i * 2) * C + 8.5} fontSize="7" fill="rgb(244 237 224 / 0.4)" fontFamily="var(--font-mono, monospace)">
+            <text key={d} x={0} y={TOP + (i * 2) * C + 8.5} fontSize="7" fill="rgb(242 245 248 / 0.4)" fontFamily="var(--font-mono, monospace)">
               {d}
             </text>
           ))}
@@ -352,7 +352,7 @@ function Calendar({
             const fail = ls.some(isFailed);
             const on = selected === c.key || hover?.day === c.key;
             // sequential: one hue, more launches → stronger
-            const fill = flownN ? `rgb(140 184 216 / ${[0, 0.35, 0.6, 0.82, 1][Math.min(flownN, 4)]})` : "rgb(244 237 224 / 0.05)";
+            const fill = flownN ? `rgb(138 148 163 / ${[0, 0.35, 0.6, 0.82, 1][Math.min(flownN, 4)]})` : "rgb(242 245 248 / 0.05)";
             return (
               <g
                 key={c.key}
@@ -361,10 +361,10 @@ function Calendar({
                 className={ls.length ? "cursor-pointer" : undefined}
               >
                 <rect x={c.x} y={c.y} width={S} height={S} rx={2} fill={fill} />
-                {schedN > 0 && !flownN && <rect x={c.x + 0.75} y={c.y + 0.75} width={S - 1.5} height={S - 1.5} rx={1.5} fill="none" stroke="rgb(140 184 216 / 0.7)" strokeWidth={1} strokeDasharray="2 1.5" />}
+                {schedN > 0 && !flownN && <rect x={c.x + 0.75} y={c.y + 0.75} width={S - 1.5} height={S - 1.5} rx={1.5} fill="none" stroke="rgb(138 148 163 / 0.7)" strokeWidth={1} strokeDasharray="2 1.5" />}
                 {fail && <circle cx={c.x + S / 2} cy={c.y + S / 2} r={2} fill="#ff4d79" />}
-                {c.key === today && <rect x={c.x - 1} y={c.y - 1} width={S + 2} height={S + 2} rx={2.5} fill="none" stroke="#ff685b" strokeWidth={1.2} />}
-                {on && <rect x={c.x - 1.5} y={c.y - 1.5} width={S + 3} height={S + 3} rx={3} fill="none" stroke="#f4ede0" strokeWidth={1.4} />}
+                {c.key === today && <rect x={c.x - 1} y={c.y - 1} width={S + 2} height={S + 2} rx={2.5} fill="none" stroke="#7cc4ff" strokeWidth={1.2} />}
+                {on && <rect x={c.x - 1.5} y={c.y - 1.5} width={S + 3} height={S + 3} rx={3} fill="none" stroke="#f2f5f8" strokeWidth={1.4} />}
               </g>
             );
           })}
@@ -401,7 +401,7 @@ function Legend({ current }: { current: boolean }) {
       <span className="flex items-center gap-1">
         Fewer
         {[0.35, 0.6, 0.82, 1].map((a) => (
-          <span key={a} className="h-2.5 w-2.5 rounded-[2px]" style={{ background: `rgb(140 184 216 / ${a})` }} />
+          <span key={a} className="h-2.5 w-2.5 rounded-[2px]" style={{ background: `rgb(138 148 163 / ${a})` }} />
         ))}
         More
       </span>

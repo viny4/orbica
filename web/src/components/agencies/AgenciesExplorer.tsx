@@ -195,7 +195,7 @@ function Spark({ years, maxYear, thisYear }: { years: Record<string, number> | n
   const h = (v: number) => (v ? Math.max(1.5, Math.sqrt(v / maxYear) * H) : 0);
   return (
     <svg viewBox={`0 0 ${W} ${H + 10}`} className="mt-4 block h-auto w-full" aria-hidden>
-      <line x1={0} x2={W} y1={H} y2={H} stroke="rgb(244 237 224 / 0.12)" />
+      <line x1={0} x2={W} y1={H} y2={H} stroke="rgb(242 245 248 / 0.12)" />
       {Object.entries(years ?? {}).map(([y, v]) => {
         const i = Number(y) - FIRST;
         if (i < 0 || i >= n) return null;
@@ -203,7 +203,7 @@ function Spark({ years, maxYear, thisYear }: { years: Record<string, number> | n
         return <rect key={y} x={i * slot + 0.25} y={H - bh} width={Math.max(1, slot - 0.75)} height={bh} rx={0.6} className="fill-accent-blue/75 transition-colors group-hover:fill-accent" />;
       })}
       {[1960, 1980, 2000, 2020].map((t) => (
-        <text key={t} x={(t - FIRST) * slot} y={H + 9} fontSize="7" fill="rgb(244 237 224 / 0.35)" fontFamily="var(--font-mono, monospace)">
+        <text key={t} x={(t - FIRST) * slot} y={H + 9} fontSize="7" fill="rgb(242 245 248 / 0.35)" fontFamily="var(--font-mono, monospace)">
           {t}
         </text>
       ))}

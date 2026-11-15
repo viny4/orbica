@@ -25,7 +25,7 @@ const CSP_REPORT_ONLY = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  `connect-src 'self' ${[api, ws, supabase, analytics].filter(Boolean).join(" ")} https://nominatim.openstreetmap.org https://api.bigdatacloud.net`,
+  `connect-src 'self' ${[api, ws, supabase, analytics].filter(Boolean).join(" ")} https://nominatim.openstreetmap.org https://api.bigdatacloud.net https://api.open-meteo.com https://tiles.maps.eox.at https://services.arcgisonline.com`,
   "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
   "worker-src 'self' blob:",
   "frame-ancestors 'none'",

@@ -10,6 +10,8 @@ import { JsonLd, breadcrumbSchema } from "@/components/JsonLd";
 import { Flag } from "@/components/Flag";
 import SatelliteVisual from "@/components/satellites/SatelliteVisual";
 import { DossierPanel, DossierStat, MissionTimeline, summarySentence } from "@/components/satellites/Dossier";
+import { resolveImage } from "@/lib/images";
+import { EntityHero, StatStrip } from "@/components/entity/EntityParts";
 
 export const runtime = "edge";
 
@@ -217,6 +219,7 @@ export default async function SatelliteDetailPage({ params }: { params: { id: st
   const endDate = sat.reentry_date ? +new Date(sat.reentry_date) : Date.now();
   const daysInSpace = sat.launch_date ? Math.max(0, Math.round((endDate - +new Date(sat.launch_date)) / 86400000)) : null;
   const trackHref = sat.norad_id ? `/track?sat=${sat.norad_id}` : "/track";
+  const heroImage = await resolveImage({ stored: sat.image_url, wikipedia: sat.wikipedia_url });
 
   return (
     <div>
@@ -228,27 +231,30 @@ export default async function SatelliteDetailPage({ params }: { params: { id: st
         ])}
       />
 
-      {/* ── Dossier header ─────────────────────────────────────────── */}
-      <header className="relative">
-        <Link href="/satellites" className="font-mono text-[10px] uppercase tracking-[0.22em] text-ink-3 hover:text-ink">
-          ← Satellites
-        </Link>
-        <div className="mt-6 flex flex-wrap items-center gap-3">
-          <span className="eyebrow">{[sat.constellation, sat.purpose].filter(Boolean).join(" · ") || "Spacecraft"}</span>
-          <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-ink-2">
-            <span className="relative flex h-2 w-2">
-              {active && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success/70" />}
-              <span className={`relative inline-flex h-2 w-2 rounded-full ${active ? "bg-success" : defunct ? "bg-danger" : "bg-ink-4"}`} />
-            </span>
-            {statusLabel}
-          </span>
-        </div>
-        <div className="mt-3 flex flex-wrap items-end justify-between gap-6">
-          <h1 className="rise text-title font-light uppercase tracking-tight">{String(sat.name)}</h1>
-          <div className="flex flex-wrap gap-2">
+      <EntityHero
+        back={{ href: "/satellites", label: "Satellites" }}
+        image={heroImage}
+        imageAlt={String(sat.name)}
+        eyebrow={[[sat.constellation, sat.purpose].filter(Boolean).join(" · ") || "Spacecraft", statusLabel].filter(Boolean).join(" · ")}
+        title={String(sat.name)}
+        sentence={story}
+        facts={[
+          { label: "NORAD", value: sat.norad_id },
+          { label: "COSPAR", value: sat.cospar_id },
+          { label: "Orbit", value: sat.orbit_type },
+          { label: "Launched", value: launchDateText },
+          { label: "Status", value: <span className="inline-flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${active ? "bg-accent" : defunct ? "bg-danger" : "bg-ink-4"}`} />{statusLabel}</span> },
+        ]}
+        actions={
+          <>
             {hasTle && !isDeepSpace && (
               <Link href={trackHref} className="btn btn-primary">
                 ◉ Track live
+              </Link>
+            )}
+            {hasTle && !isDeepSpace && sat.norad_id && (
+              <Link href={`/sky?s=${sat.norad_id}`} className="btn btn-secondary">
+                When does it pass over me?
               </Link>
             )}
             {sat.wikipedia_url && (
@@ -256,29 +262,18 @@ export default async function SatelliteDetailPage({ params }: { params: { id: st
                 Wikipedia ↗
               </a>
             )}
-          </div>
-        </div>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {sat.purpose && <Chip tone="accent">{sat.purpose}</Chip>}
-          {sat.orbit_type && <Chip>{sat.orbit_type}</Chip>}
-          {sat.norad_id && <Chip>NORAD {sat.norad_id}</Chip>}
-          {sat.cospar_id && <Chip>{sat.cospar_id}</Chip>}
-        </div>
-        <p className="rise mt-6 max-w-3xl text-lg font-light leading-relaxed text-ink-2" style={{ ["--i" as string]: 2 }}>
-          {story}
-        </p>
-        {(sat.description || blurb) && sat.description !== story && (
-          <p className="mt-3 max-w-3xl text-sm leading-relaxed text-ink-3">{sat.description || blurb}</p>
-        )}
-      </header>
-
-      {/* ── Headline numbers ───────────────────────────────────────── */}
-      <div className="mt-10 grid grid-cols-2 gap-px border border-line bg-line sm:grid-cols-4">
-        <DossierStat label={isDeepSpace ? "Region" : "Altitude"} value={isDeepSpace ? sat.orbit_type : altitude != null ? altitude.toLocaleString() : "—"} unit={isDeepSpace || altitude == null ? undefined : "km"} accent />
-        <DossierStat label="One orbit" value={sat.period_minutes ? Number(sat.period_minutes).toFixed(1) : "—"} unit={sat.period_minutes ? "min" : undefined} />
-        <DossierStat label="Inclination" value={sat.inclination_deg != null ? `${Number(sat.inclination_deg).toFixed(1)}°` : "—"} />
-        <DossierStat label={defunct ? "Days in service" : "Days in space"} value={daysInSpace != null ? daysInSpace.toLocaleString() : "—"} />
-      </div>
+          </>
+        }
+      />
+      <StatStrip
+        stats={[
+          { label: isDeepSpace ? "Region" : "Altitude", value: isDeepSpace ? sat.orbit_type : altitude != null ? altitude.toLocaleString() : null, unit: isDeepSpace || altitude == null ? undefined : "km", accent: true },
+          { label: "One orbit", value: sat.period_minutes ? Number(sat.period_minutes).toFixed(1) : null, unit: "min" },
+          { label: "Inclination", value: sat.inclination_deg != null ? `${Number(sat.inclination_deg).toFixed(1)}°` : null },
+          { label: defunct ? "Days in service" : "Days in space", value: daysInSpace != null ? daysInSpace.toLocaleString() : null },
+        ]}
+      />
+      {(sat.description || blurb) && sat.description !== story && <p className="mt-8 max-w-3xl text-lg font-light leading-relaxed text-ink-2">{sat.description || blurb}</p>}
 
       {/* ── Viewer + mission timeline ──────────────────────────────── */}
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">

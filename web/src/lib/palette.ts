@@ -8,17 +8,17 @@
  */
 export const PALETTE = {
   /** Page background, a step deeper than the card navy. */
-  void: "#0d1722",
+  void: "#05080d",
   /** Card / panel navy. */
-  navy: "#142130",
+  navy: "#0b1119",
   /** Warm cream — primary text and hairlines. */
-  cream: "#f4ede0",
+  cream: "#f2f5f8",
   /** Brand highlight: selected objects, live markers, the key data point. */
-  coral: "#ff685b",
+  coral: "#7cc4ff",
   /** Cool secondary: supporting data, secondary orbits and gradients. */
-  steel: "#8cb8d8",
+  steel: "#8a94a3",
   /** Muted marker for "everything else" next to a coral highlight. */
-  muted: "#7d8a99",
+  muted: "#5b6573",
 } as const;
 
 /** `rgb(r g b / a)` for one of the palette colours, for SVG strokes and fills. */

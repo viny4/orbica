@@ -91,6 +91,9 @@ export function route(path: string): { fn: string; args: Record<string, unknown>
     case "articles":
       return b === "latest" ? { fn: "api_latest_articles", args: {} } : null;
 
+    case "sky":
+      return b === "notable" ? { fn: "api_sky_notable", args: {} } : null;
+
     case "track":
       return b === "meta" ? { fn: "api_track_meta", args: {} } : null;
 
