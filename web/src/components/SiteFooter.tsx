@@ -51,7 +51,6 @@ const SOURCES: [string, string][] = [
 // support button.
 const MAKER = { name: "Vinay", site: "https://vinay-engineer.me/" };
 const PROFILES: [string, string][] = [
-  ["Portfolio", "https://vinay-engineer.me/"],
   ["LinkedIn", "https://www.linkedin.com/in/vinjr"],
   ["GitHub", "https://github.com/viny4"],
 ];
