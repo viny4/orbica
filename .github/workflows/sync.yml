@@ -72,9 +72,11 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           JOB_STATUS: ${{ job.status }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        working-directory: services/pipeline
+        # no working-directory: if checkout itself failed, the folder doesn't
+        # exist and the step couldn't even start, so no alert would be sent
         run: |
-          python -m src.sync.alert || {
+          (cd services/pipeline 2>/dev/null && python -m src.sync.alert \
+            && python -m src.notify sync-summary --started-at "$SYNC_STARTED_AT" --status "$JOB_STATUS" --run-url "$RUN_URL" --run-id "$GITHUB_RUN_ID") || {
             [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ] && \
             curl -sS -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
               --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \

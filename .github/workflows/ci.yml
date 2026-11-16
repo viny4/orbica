@@ -55,3 +55,51 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  # Tell the operator on Telegram what was pushed to main and whether it passed
+  # (through the activity_events outbox, services/pipeline/src/notify.py).
+  notify:
+    name: Telegram push report
+    needs: [api, pipeline, web]
+    if: ${{ always() && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/pipeline
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Report the push
+        env:
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          RESULTS: ${{ needs.api.result }} ${{ needs.pipeline.result }} ${{ needs.web.result }}
+          COMPARE: ${{ github.event.compare }}
+        run: |
+          python - <<'PY'
+          import json, os, subprocess
+          before, after = os.environ["BEFORE"], os.environ["AFTER"]
+          rng = after if set(before) == {"0"} else f"{before}..{after}"
+          git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True).stdout.strip()
+          commits = [l for l in git("log", "--format=%h %s", rng).splitlines()][:30]
+          files = [f for f in git("diff", "--name-only", f"{before}", after).splitlines()] if not set(before) == {"0"} else []
+          areas = sorted({
+              "Web" if f.startswith("web/") else "Pipeline" if f.startswith("services/pipeline") else "Go API" if f.startswith("services/api")
+              else "Intel" if f.startswith("services/intel") else "Database" if f.startswith("data/schemas") else "CI/infra" if f.startswith(".github") else "Other"
+              for f in files})
+          results = os.environ["RESULTS"].split()
+          tests = "passed" if all(r == "success" for r in results) else "FAILED (" + ", ".join(f"{n}: {r}" for n, r in zip(["Go API", "Pipeline", "Web"], results) if r != "success") + ")"
+          details = {"repo": "orbica", "branch": "main", "commits": commits, "files_changed": len(files), "areas": areas, "tests": tests, "url": os.environ.get("COMPARE", "")}
+          subprocess.run(["python", "-m", "src.notify", "emit", "--kind", "code.push", "--title", "Project update",
+                          "--severity", "info" if tests == "passed" else "critical", "--details", json.dumps(details),
+                          "--source", "GitHub", "--key", f"code.push:{after}"], check=False)
+          PY

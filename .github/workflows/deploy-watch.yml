@@ -1,0 +1,65 @@
+name: Deploy Watch
+
+# After a push to main, wait for Cloudflare Pages to build that commit and
+# report the result on Telegram (through the activity_events outbox).
+# Cloudflare's GitHub app posts each build as a "Cloudflare Pages" check run
+# on the commit, so this reads GitHub only: no Cloudflare token needed.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  checks: read
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: services/pipeline
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Wait for the Cloudflare build of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python - <<'PY'
+          import json, os, subprocess, time
+          import httpx
+          sha, repo = os.environ["SHA"], os.environ["REPO"]
+          head = {"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"}
+          url = f"https://api.github.com/repos/{repo}/commits/{sha}/check-runs"
+          run, deadline = None, time.time() + 25 * 60
+          while time.time() < deadline:
+              try:
+                  runs = httpx.get(url, headers=head, params={"check_name": "Cloudflare Pages"}, timeout=20).json().get("check_runs") or []
+                  run = runs[0] if runs else None
+              except Exception as e:  # keep polling through blips
+                  print("poll failed:", type(e).__name__)
+              if run and run.get("status") == "completed":
+                  break
+              time.sleep(30)
+          if not run or run.get("status") != "completed":
+              ok, title = False, "🟠 Deploy not confirmed"
+              details = {"commit": sha[:7], "note": "Cloudflare reported no finished build for this commit within 25 min"}
+          else:
+              ok = run.get("conclusion") == "success"
+              title = "✅ Deployed to orbica.space" if ok else f"🔴 Deploy FAILED ({run.get('conclusion')})"
+              out = run.get("output") or {}
+              details = {"commit": sha[:7], "result": run.get("conclusion"), "build": out.get("title") or "", "details": run.get("details_url") or run.get("html_url"), "site": "https://orbica.space"}
+          subprocess.run(["python", "-m", "src.notify", "emit", "--kind", "deploy." + ("success" if ok else "failure"), "--title", title,
+                          "--severity", "info" if ok else "critical", "--details", json.dumps(details), "--source", "Cloudflare Pages",
+                          "--key", f"deploy:{sha}"], check=False)
+          PY
