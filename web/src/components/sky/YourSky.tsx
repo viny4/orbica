@@ -11,6 +11,7 @@
 // set predictions for the notable set (plus anything you select) in a Web
 // Worker. State lives in the URL: ?lat=&lng=&n=&s=<norad>&p=<pass id>&t=<unix s>.
 
+import { viaCache } from "@/lib/sky/imgCache";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import type { AboveDot } from "@/lib/sky/bulk";
 import { closestApproach, compass16, inTime, unwrapTrack } from "@/lib/sky/explain";
@@ -491,7 +492,7 @@ export default function YourSky() {
     const len = Math.hypot(kmE, kmN);
     const url = scenePhotoUrl(acqScene.norad, acqScene.id, observer.lat, observer.lng, 640);
     if (!url || !len) return null;
-    return { url, box: placeBox(observer.lat, observer.lng), tc: acqScene.tc, heading: [kmE / len, kmN / len], vKmS: len / ((b.t - a.t) / 1000) };
+    return { url: viaCache(url), box: placeBox(observer.lat, observer.lng), tc: acqScene.tc, heading: [kmE / len, kmN / len], vKmS: len / ((b.t - a.t) / 1000) };
   }, [acqScene, observer, selEntry]);
   acqRef.current = acquisition;
 

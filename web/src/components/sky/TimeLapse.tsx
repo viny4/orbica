@@ -5,6 +5,7 @@
 // (Microsoft Planetary Computer). Loads only when asked: about a dozen
 // searches and photos. Idea after Watched (github.com/dev-Armaan/satellites, MIT).
 
+import { viaCache } from "@/lib/sky/imgCache";
 import { useEffect, useRef, useState } from "react";
 
 const STAC = "https://planetarycomputer.microsoft.com/api/stac/v1/search";
@@ -77,7 +78,7 @@ export function TimeLapse({ lat, lng, place }: { lat: number; lng: number; place
         const out: Frame[] = [];
         for (const list of all) {
           const pick = list.find((s) => s.tile === main) ?? list[0];
-          if (pick) out.push({ ...pick, src: `${RENDER}/${bbox}/640x640.jpg?collection=sentinel-2-l2a&item=${encodeURIComponent(pick.id)}&assets=visual&asset_bidx=visual%7C1,2,3&nodata=0` });
+          if (pick) out.push({ ...pick, src: viaCache(`${RENDER}/${bbox}/640x640.jpg?collection=sentinel-2-l2a&item=${encodeURIComponent(pick.id)}&assets=visual&asset_bidx=visual%7C1,2,3&nodata=0`) });
         }
         setFrames(out);
         setI(0);

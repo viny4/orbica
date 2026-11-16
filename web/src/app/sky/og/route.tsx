@@ -48,7 +48,7 @@ export async function GET(req: Request) {
   // (WhatsApp and others drop preview images much over 300 kB; a rendered
   // PNG of a photo is ~1 MB). The branded card is the fallback.
   if (photo && u.searchParams.get("card") !== "1") {
-    return new Response(null, { status: 302, headers: { Location: photo.jpg, "Cache-Control": "public, max-age=86400, s-maxage=86400" } });
+    return new Response(null, { status: 302, headers: { Location: new URL(`/sky/img?u=${encodeURIComponent(photo.jpg)}`, req.url).toString(), "Cache-Control": "public, max-age=86400, s-maxage=86400" } });
   }
 
   return new ImageResponse(

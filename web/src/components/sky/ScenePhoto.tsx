@@ -9,6 +9,7 @@
 // The approach (STAC search matched to the pass) follows Watched
 // (github.com/dev-Armaan/satellites, MIT).
 
+import { viaCache } from "@/lib/sky/imgCache";
 import { useEffect, useState } from "react";
 
 const STAC = "https://planetarycomputer.microsoft.com/api/stac/v1/search";
@@ -136,8 +137,8 @@ export function ScenePhoto({ norad, t, lat, lng, place }: { norad: number; t: nu
   }
 
   const s = state.scene;
-  const src = renderUrl(m, s.id, lat, lng, 640);
-  const big = renderUrl(m, s.id, lat, lng, 1400);
+  const src = viaCache(renderUrl(m, s.id, lat, lng, 640));
+  const big = viaCache(renderUrl(m, s.id, lat, lng, 1400));
   const when = new Date(s.time).toLocaleString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   return (
     <figure className="mt-2">
