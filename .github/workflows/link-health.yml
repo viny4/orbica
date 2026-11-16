@@ -1,0 +1,30 @@
+name: Weekly Link Health
+
+# Sundays 02:00 UTC: check a sample of image links, clear dead ones (so the
+# image job re-finds rocket/agency photos), check every source still updates,
+# and report on Telegram (services/pipeline/src/sync/link_health.py).
+on:
+  schedule:
+    - cron: "0 2 * * 0"
+  workflow_dispatch:
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: services/pipeline
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Check links and freshness
+        env:
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python -m src.sync.link_health --per-table 500

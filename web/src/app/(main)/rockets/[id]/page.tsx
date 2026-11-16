@@ -63,8 +63,20 @@ export default async function RocketDetailPage({ params }: { params: { id: strin
   const engines = (rocket.engines ?? []) as Record<string, any>[];
   const stages = [...new Set(engines.map((e) => e.stage as number))].sort((a, b) => a - b);
   const thrustOf = (e: Record<string, any>) => e.thrust_sl_kn ?? e.thrust_vac_kn;
-  const credit = [rocket.image_credit, rocket.image_license_name].filter(Boolean).join(" · ") || null;
-  const image = await resolveImage({ stored: rocket.image_url, storedCredit: credit ?? "Launch Library 2" });
+  // An image the provenance job found (Wikimedia Commons) carries its own
+  // author, licence and source page; otherwise it is Launch Library 2's.
+  const prov = await rpcSafe<{ url: string; source: string; source_url: string | null; credit: string | null; license: string | null } | null>(
+    "api_entity_image",
+    { p_type: "rocket", p_id: String(rocket.id) },
+    null,
+    3600,
+  );
+  const fromProv = prov && prov.url === rocket.image_url;
+  const credit = fromProv
+    ? [prov.credit, prov.license, "Wikimedia Commons"].filter(Boolean).join(" · ")
+    : [rocket.image_credit, rocket.image_license_name].filter(Boolean).join(" · ") || null;
+  const resolved = await resolveImage({ stored: rocket.image_url, storedCredit: credit ?? "Launch Library 2" });
+  const image = resolved && fromProv ? { ...resolved, license: prov.license, sourceUrl: prov.source_url } : resolved;
 
   const s = profile?.stats;
   const flown = s?.flown ?? Number(rocket.total_launches ?? 0);

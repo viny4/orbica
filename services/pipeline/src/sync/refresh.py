@@ -107,7 +107,7 @@ def main() -> int:
 
     from src.db.pool import refresh_year_summary
     from src.seed import (
-        articles, enrich_derived, enrich_rocket_specs, enrich_satellites, enrich_spacetrack, extras,
+        articles, enrich_derived, enrich_rocket_specs, enrich_satellites, enrich_spacetrack, extras, images,
         enrich_wikidata_images, historical_seed, link_launches, satellites_seed,
     )
 
@@ -182,6 +182,8 @@ def main() -> int:
     _step("tle-history", extras.snapshot_notable_tles)
     # Wikidata photos for satellites we have no image for yet (one SPARQL call).
     _step("wikidata-images", enrich_wikidata_images.enrich)
+    # licensed Wikimedia photos / logos for rockets and agencies still without one
+    _step("entity-images", lambda: images.run(limit=60))
     critical_ok &= _step("news", articles.ingest)
     _step("year-summary", refresh_year_summary)
 
