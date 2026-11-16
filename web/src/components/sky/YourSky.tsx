@@ -67,6 +67,12 @@ function readUrl() {
   return { place, sat: Number.isFinite(s) && s > 0 ? s : null, passId: q.get("p"), t: Number.isFinite(t) && t > 0 ? t * 1000 : null };
 }
 
+type UiPanels = { place: boolean; panel: boolean; timeline: boolean; legend: boolean };
+const UI_ALL: UiPanels = { place: true, panel: true, timeline: true, legend: true };
+// a hidden panel can't be tabbed into or read out
+const hidden = (h: boolean) => (h ? ({ inert: "", "aria-hidden": true } as Record<string, unknown>) : {});
+const UI_NONE: UiPanels = { place: false, panel: false, timeline: false, legend: false };
+
 export default function YourSky() {
   const { data, error } = useSkyData();
   const [place, setPlace] = useState<Place | null>(null);
@@ -105,6 +111,37 @@ export default function YourSky() {
   const simRef = useRef(simTime);
   simRef.current = simTime;
   const restored = useRef<{ passId: string | null } | null>(null);
+  const [ui, setUi] = useState<UiPanels>(UI_ALL);
+  useEffect(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem("orbica.sky.ui") ?? "null");
+      if (v && typeof v === "object") setUi({ ...UI_ALL, ...v });
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const setPanels = useCallback((next: UiPanels | ((u: UiPanels) => UiPanels)) => {
+    setUi((u) => {
+      const v = typeof next === "function" ? next(u) : next;
+      try {
+        localStorage.setItem("orbica.sky.ui", JSON.stringify(v));
+      } catch {
+        /* ignore */
+      }
+      return v;
+    });
+  }, []);
+  const immersive = !ui.place && !ui.panel && !ui.timeline && !ui.legend;
+  // H: hide / show everything (not while typing)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.metaKey || e.ctrlKey || e.altKey || (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable))) return;
+      if (e.key === "h" || e.key === "H") setPanels((u) => (!u.place && !u.panel && !u.timeline && !u.legend ? UI_ALL : UI_NONE));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [setPanels]);
   // the replayed pass's real photo (set below); the clock slows while it develops
   const acqRef = useRef<Acquisition | null>(null);
 
@@ -727,6 +764,7 @@ export default function YourSky() {
           follow,
           onUserMove: () => setFollow(false),
           acquisition,
+          covered: { left: ui.place, right: ui.panel, bottom: ui.timeline },
         }
       : null;
 
@@ -750,6 +788,10 @@ export default function YourSky() {
   }
 
   const glass = "border border-line bg-void/80 backdrop-blur-md";
+  // desktop: each floating panel can be hidden (slides off its edge) so the
+  // globe gets the screen; everything stays mounted, so nothing resets
+  const ease = "transition-[transform,opacity,left,right,bottom] duration-500 ease-[cubic-bezier(0.6,0,0.2,1)] motion-reduce:transition-none";
+  const off = "lg:pointer-events-none lg:opacity-0";
   return (
     <div className="relative bg-[#05080d] pt-16 lg:h-[100svh] lg:overflow-hidden">
       {/* ── the globe: full-bleed on desktop ── */}
@@ -841,7 +883,7 @@ export default function YourSky() {
         )}
 
         {/* place: top-left */}
-        <div className={`absolute left-3 top-3 z-30 w-[min(26rem,calc(100%-1.5rem))] px-4 py-3 lg:left-10 lg:top-10 ${glass}`}>
+        <div {...hidden(!ui.place)} className={`absolute left-3 top-3 z-30 w-[min(26rem,calc(100%-1.5rem))] px-4 py-3 lg:left-10 lg:top-10 ${glass} ${ease} ${ui.place ? "" : `lg:-translate-x-[calc(100%+3rem)] ${off}`}`}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="font-mono text-[9px] uppercase tracking-[0.24em] text-accent">Your sky · observer</p>
@@ -875,7 +917,7 @@ export default function YourSky() {
         </div>
 
         {/* clock + imagery: top-right of the globe area */}
-        <div className="absolute right-3 top-3 z-20 flex flex-col items-end gap-2 lg:right-[29rem] lg:top-10">
+        <div className={`absolute right-3 top-3 z-20 flex flex-col items-end gap-2 lg:top-10 ${ease} ${ui.panel ? "lg:right-[29rem]" : "lg:right-16"}`}>
           <div className="max-lg:hidden">
             <HudClock sceneTime={live ? null : simTime} />
           </div>
@@ -910,10 +952,41 @@ export default function YourSky() {
               </button>
             )}
           </div>
+          {/* show / hide the floating panels (desktop) */}
+          <div className={`flex max-lg:hidden ${glass}`} role="group" aria-label="Panels">
+            {(
+              [
+                ["place", "Place"],
+                ["panel", "Details"],
+                ["timeline", "Timeline"],
+                ["legend", "Legend"],
+              ] as [keyof UiPanels, string][]
+            ).map(([k, l]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setPanels((u) => ({ ...u, [k]: !u[k] }))}
+                aria-pressed={ui[k]}
+                title={`${ui[k] ? "Hide" : "Show"} the ${l.toLowerCase()} panel`}
+                className={`px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors ${ui[k] ? "text-ink-2 hover:text-ink" : "text-ink-4 line-through decoration-ink-4/60 hover:text-ink-2"}`}
+              >
+                {l}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setPanels(immersive ? UI_ALL : UI_NONE)}
+              aria-pressed={immersive}
+              title={immersive ? "Show all panels (H)" : "Hide all panels for a full view (H)"}
+              className={`border-l border-line px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors ${immersive ? "bg-accent/15 text-accent" : "text-ink-3 hover:text-ink"}`}
+            >
+              {immersive ? "⤡ Show all" : "⤢ Full view"}
+            </button>
+          </div>
         </div>
 
         {/* legend: bottom-left, above the timeline */}
-        <div className={`absolute bottom-3 left-3 z-10 px-3 py-2 font-mono text-[10px] text-ink-3 max-sm:hidden lg:bottom-[13.5rem] lg:left-10 ${glass}`}>
+        <div {...hidden(!ui.legend)} className={`absolute bottom-3 left-3 z-10 px-3 py-2 font-mono text-[10px] text-ink-3 max-sm:hidden lg:left-10 ${glass} ${ease} ${ui.timeline ? "lg:bottom-[13.5rem]" : "lg:bottom-8"} ${ui.legend ? "" : `lg:-translate-x-[calc(100%+3rem)] ${off}`}`}>
           <div className="flex items-center gap-2">
             <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#05080d] bg-ink shadow-[0_0_0_1px_#f2f5f8]" /> You ({place.name})
           </div>
@@ -938,7 +1011,7 @@ export default function YourSky() {
       </div>
 
       {/* ── panel: floating right on desktop ── */}
-      <aside className={`relative z-20 flex flex-col lg:absolute lg:bottom-8 lg:right-8 lg:top-[6.5rem] lg:w-[26rem] lg:shadow-2xl ${glass} max-lg:border-x-0`}>
+      <aside {...hidden(!ui.panel)} className={`relative z-20 flex flex-col lg:absolute lg:bottom-8 lg:right-8 lg:top-[6.5rem] lg:w-[26rem] lg:shadow-2xl ${glass} max-lg:border-x-0 ${ease} ${ui.panel ? "" : `lg:translate-x-[calc(100%+3rem)] ${off}`}`}>
         <div className="flex border-b border-line" role="tablist">
           {(["now", "passes", "sat", "sky"] as Tab[]).map((t) => (
             <button
@@ -1000,7 +1073,7 @@ export default function YourSky() {
       </aside>
 
       {/* ── timeline: floating bottom-left on desktop ── */}
-      <div className={`relative z-10 lg:absolute lg:bottom-8 lg:left-10 lg:right-[29rem] ${glass} max-lg:border-x-0`}>
+      <div {...hidden(!ui.timeline)} className={`relative z-10 lg:absolute lg:bottom-8 lg:left-10 ${ui.panel ? "lg:right-[29rem]" : "lg:right-8"} ${glass} max-lg:border-x-0 ${ease} ${ui.timeline ? "" : `lg:translate-y-[calc(100%+3rem)] ${off}`}`}>
         <SkyTimelineBar
           from={from}
           to={to}

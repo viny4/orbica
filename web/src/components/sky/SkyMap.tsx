@@ -84,6 +84,8 @@ export interface SkyMapProps {
   /** A replayed pass's real archive photo of the place, developed onto the map
    *  line by line as the camera's scan line crosses it. */
   acquisition?: Acquisition | null;
+  /** Which floating panels cover the map (desktop), for camera framing. */
+  covered?: { left: boolean; right: boolean; bottom: boolean };
   /** The user dragged the map (ends "follow"). */
   onUserMove?: () => void;
 }
@@ -204,7 +206,7 @@ export interface Acquisition {
   vKmS: number;
 }
 
-export default function SkyMap({ observer, sats, selection, hovered, onHover, onSelect, onMapClick, frameKey, showHigh, basemap, imageryDate, satsNext, span, getTime, onTrackHover, onTrackClick, follow = false, onUserMove, acquisition = null }: SkyMapProps) {
+export default function SkyMap({ observer, sats, selection, hovered, onHover, onSelect, onMapClick, frameKey, showHigh, basemap, imageryDate, satsNext, span, getTime, onTrackHover, onTrackClick, follow = false, onUserMove, acquisition = null, covered = { left: true, right: true, bottom: true } }: SkyMapProps) {
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const [ready, setReady] = useState(false);
@@ -449,7 +451,7 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
       const center: [number, number] = [(selection.focus.lng + observer.lng) / 2, (selection.focus.lat + observer.lat) / 2];
       map.flyTo({
         center,
-        ...(map.getContainer().clientWidth >= 1024 ? { padding: { top: 120, bottom: 240, left: 420, right: 440 } } : {}),
+        ...(map.getContainer().clientWidth >= 1024 ? { padding: { top: 120, bottom: covered.bottom ? 240 : 60, left: covered.left ? 420 : 60, right: covered.right ? 440 : 60 } } : {}),
         zoom: 4.6,
         pitch: 58,
         bearing: selection.focus.bearing - 70,
@@ -465,7 +467,7 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
       // keep the place centred in the part of the map not covered by the
       // floating panels (desktop), and always come back flat and north-up
       const wide = map.getContainer().clientWidth >= 1024;
-      const padding = wide ? { top: 140, bottom: 260, left: 480, right: 470 } : 24;
+      const padding = wide ? { top: 140, bottom: covered.bottom ? 260 : 60, left: covered.left ? 480 : 60, right: covered.right ? 470 : 60 } : 24;
       const cam = map.cameraForBounds(b, { padding });
       if (cam) map.flyTo({ ...cam, pitch: 0, bearing: 0, duration: flight([observer.lng, observer.lat]), easing: easeInOut, essential: true });
     }
@@ -745,7 +747,7 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
       last = ts;
       const { selection: sel, acquisition: a, observer: o } = chase.current;
       if (!sel || map.isEasing()) return; // let a flight finish first
-      base ??= { zoom: Math.max(3.2, Math.min(map.getZoom(), 6)), pitch: map.getPitch() };
+      base ??= { zoom: Math.max(3.4, Math.min(map.getZoom(), 6)), pitch: Math.min(map.getPitch(), 35) };
       let lng = unwrapNear(sel.lng, o.lng);
       let lat = sel.lat;
       let zoom = base.zoom;
