@@ -11,6 +11,7 @@ import { FlightTimeline, type FlightEvent } from "@/components/launches/FlightTi
 import { LaunchPlayer } from "@/components/launches/LaunchPlayer";
 import { JsonLd, breadcrumbSchema } from "@/components/JsonLd";
 import { pickWebcast, youTubeId } from "@/lib/youtube";
+import LaunchHistory from "@/components/launches/LaunchHistory";
 
 export const runtime = "edge";
 
@@ -262,6 +263,9 @@ export default async function LaunchDetailPage({ params }: { params: { id: strin
           )}
         </div>
       </header>
+
+      {/* where the facts come from, and how the schedule has moved */}
+      <LaunchHistory id={launch.id} upcoming={upcoming} />
 
       {/* chapter links: only the parts this launch has */}
       {chapters.length > 1 && (

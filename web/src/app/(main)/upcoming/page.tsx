@@ -6,6 +6,7 @@ import { getLaunchTitle } from "@/lib/api";
 import { rpcSafe } from "@/lib/db";
 import { Countdown } from "@/components/Countdown";
 import { Flag } from "@/components/Flag";
+import { movedText } from "@/components/launches/LaunchHistory";
 
 export const metadata: Metadata = {
   title: "Upcoming Launches — Live Countdowns — Orbica",
@@ -44,7 +45,10 @@ const linkCls = "underline decoration-line-strong underline-offset-4 hover:text-
 // with its photo or patch, weather and webcast, linked to rocket, provider
 // and pad. Server-rendered (indexable); countdowns tick on one shared clock.
 export default async function UpcomingPage() {
-  const items = await rpcSafe<Upcoming[] | null>("api_upcoming_manifest", { p1: 60 }, null, 120);
+  const [items, moves] = await Promise.all([
+    rpcSafe<Upcoming[] | null>("api_upcoming_manifest", { p1: 60 }, null, 120),
+    rpcSafe<Record<string, { previous_time: string; moved_minutes: number; at: string }>>("api_recent_launch_moves", { p1: 72 }, {}, 300),
+  ]);
   const [next, ...rest] = items ?? [];
   const now = Date.now();
   const d0 = new Date(now);
@@ -97,6 +101,7 @@ export default async function UpcomingPage() {
                     <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
                   </span>
                   Next launch · {utc(next.launch_time, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} UTC
+                  {moves[next.id] && <span> · moved {movedText(moves[next.id].moved_minutes)}</span>}
                 </p>
                 <h2 id="next-title" className="mt-3 text-[clamp(1.8rem,1.2rem+2.4vw,3.2rem)] font-light leading-[1.05] tracking-tight">
                   <Link href={`/launches/${next.id}`} className="hover:text-accent">
@@ -211,6 +216,11 @@ export default async function UpcomingPage() {
                         </div>
                         <div className="mt-3 flex flex-wrap gap-1.5 font-mono text-[9px] uppercase tracking-[0.14em]">
                           {l.mission_type && <span className="border border-line px-1.5 py-0.5 text-ink-3">{l.mission_type}</span>}
+                          {moves[l.id] && (
+                            <span className="border border-accent/60 bg-accent/10 px-1.5 py-0.5 text-accent" title={`Was ${new Date(moves[l.id].previous_time).toUTCString()}`}>
+                              Moved {movedText(moves[l.id].moved_minutes)}
+                            </span>
+                          )}
                           {l.weather_probability != null && <span className="border border-line px-1.5 py-0.5 text-ink-3">{l.weather_probability}% weather go</span>}
                           {l.has_webcast && <span className="border border-accent/50 px-1.5 py-0.5 text-accent">▶ Webcast</span>}
                         </div>
