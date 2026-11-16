@@ -19,7 +19,18 @@ export interface RocketSpec {
 export type BoosterKind = "none" | "strapon" | "srb" | "core";
 export type FairingKind = "fairing" | "capsule" | "shuttle";
 
+export type LaunchMode = "ground" | "air";
+export type Propulsion = "liquid" | "solid";
+
 export interface RocketConfig {
+  /** Ground pad, or dropped from a carrier aircraft (Pegasus, LauncherOne). */
+  launchMode: LaunchMode;
+  /** The carrier aircraft, for air launch. */
+  carrier?: string;
+  /** Pegasus flies on a delta wing with three tail fins. */
+  wing: boolean;
+  /** First-stage propulsion: solid motors have one nozzle per stage. */
+  propulsion: Propulsion;
   height: number;
   diameter: number;
   stages: number;
@@ -37,6 +48,11 @@ function num(v: unknown, fallback: number): number {
 
 interface FamilyRule {
   test: RegExp;
+  launchMode?: LaunchMode;
+  carrier?: string;
+  wing?: boolean;
+  propulsion?: Propulsion;
+  stages?: number;
   boosters?: number;
   boosterKind?: BoosterKind;
   fairing?: FairingKind;
@@ -46,6 +62,11 @@ interface FamilyRule {
 
 // Curated, ordered most-specific-first. Palettes follow the real liveries.
 const RULES: FamilyRule[] = [
+  // Air-launched. Pegasus: 3 solid stages, delta wing + 3 tail fins on stage 1,
+  // dropped from Northrop Grumman's L-1011 "Stargazer" at ~12 km.
+  { test: /pegasus/i, launchMode: "air", carrier: "L-1011 Stargazer", wing: true, propulsion: "solid", stages: 3, boosters: 0, engines: 1, fairing: "fairing", palette: { body: "#eceef1", upper: "#e3e6ea", accent: "#2b2f37" } },
+  // LauncherOne: 2 liquid stages, dropped from the 747 "Cosmic Girl".
+  { test: /launcherone|launcher\s*one/i, launchMode: "air", carrier: "Boeing 747 Cosmic Girl", stages: 2, boosters: 0, engines: 1, fairing: "fairing", palette: { body: "#f2f3f5", upper: "#e6e8ec", accent: "#1d2026" } },
   // SpaceX — white with black soot bands / interstage
   { test: /falcon\s*heavy/i, boosters: 2, boosterKind: "core", engines: 9, fairing: "fairing", palette: { body: "#f3f5f8", upper: "#e4e8ee", booster: "#eef1f6", accent: "#20242c" } },
   { test: /falcon\s*9/i, boosters: 0, boosterKind: "none", engines: 9, fairing: "fairing", palette: { body: "#f3f5f8", upper: "#e2e6ec", accent: "#20242c" } },
@@ -135,6 +156,9 @@ export function deriveConfig(spec: RocketSpec): RocketConfig {
   const hay = `${spec.name ?? ""} ${spec.family ?? ""}`;
 
   const base: RocketConfig = {
+    launchMode: "ground",
+    wing: false,
+    propulsion: "liquid",
     height,
     diameter,
     stages,
@@ -163,6 +187,12 @@ export function deriveConfig(spec: RocketSpec): RocketConfig {
     // A curated engine count wins only when we don't have the real one.
     if (rule.engines !== undefined && realEngines <= 0) base.engines = rule.engines;
     if (rule.palette) base.palette = { ...base.palette, ...rule.palette };
+    if (rule.launchMode) base.launchMode = rule.launchMode;
+    if (rule.carrier) base.carrier = rule.carrier;
+    if (rule.wing) base.wing = true;
+    if (rule.propulsion) base.propulsion = rule.propulsion;
+    if (rule.stages && !num(spec.stages, 0)) base.stages = rule.stages;
+    if (rule.propulsion === "solid") base.engines = 1; // one nozzle per solid stage
   } else if (thrust > 8000 || diameter > 5) {
     // Heavy-lifter heuristic for unknown vehicles: give it strap-ons.
     base.boosters = diameter > 5 ? 4 : 2;

@@ -123,6 +123,46 @@ function Booster({ cfg, a, highlight }: { cfg: RocketConfig; a: number; highligh
   );
 }
 
+// Pegasus's delta wing (on top of stage 1) and its three aft fins. Real
+// proportions: ~6.7 m span on a 1.27 m body; fins near the tail.
+function WingAndFins({ cfg, stageH }: { cfg: RocketConfig; stageH: number }) {
+  const r = cfg.diameter / 2;
+  const span = Math.min(cfg.height * 0.42, r * 10.5);
+  const chord = stageH * 0.55;
+  const wing = useMemo(() => {
+    const sh = new THREE.Shape();
+    sh.moveTo(0, chord * 0.5); // apex, pointing up the body
+    sh.lineTo(span / 2, -chord * 0.5);
+    sh.lineTo(-span / 2, -chord * 0.5);
+    sh.closePath();
+    return new THREE.ExtrudeGeometry(sh, { depth: r * 0.08, bevelEnabled: false });
+  }, [span, chord, r]);
+  const fin = useMemo(() => {
+    const sh = new THREE.Shape();
+    sh.moveTo(0, 0);
+    sh.lineTo(r * 2.1, -stageH * 0.08);
+    sh.lineTo(r * 2.1, -stageH * 0.22);
+    sh.lineTo(0, -stageH * 0.3);
+    sh.closePath();
+    return new THREE.ExtrudeGeometry(sh, { depth: r * 0.06, bevelEnabled: false });
+  }, [r, stageH]);
+  return (
+    <group>
+      {/* wing lies in the plane of the body axis, mounted on top (+z) */}
+      <mesh geometry={wing} position={[0, stageH * 0.55, r * 0.9]} castShadow>
+        <meshStandardMaterial color={cfg.palette.body} metalness={0.2} roughness={0.55} side={THREE.DoubleSide} />
+      </mesh>
+      {[0, 1, 2].map((i) => (
+        <group key={i} rotation={[0, (i / 3) * Math.PI * 2 + Math.PI / 2, 0]} position={[0, stageH * 0.32, 0]}>
+          <mesh geometry={fin} position={[r * 0.9, 0, -r * 0.03]} castShadow>
+            <meshStandardMaterial color={cfg.palette.accent} metalness={0.3} roughness={0.5} side={THREE.DoubleSide} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
 function Rocket({
   cfg,
   highlightStage,
@@ -194,6 +234,8 @@ function Rocket({
         </mesh>
       ))}
 
+      {cfg.wing && <WingAndFins cfg={cfg} stageH={each} />}
+
       <Nose cfg={cfg} y={bodyH} />
       <Engines count={cfg.engines} radius={r} color="#23262e" />
 
@@ -237,7 +279,14 @@ export default function RocketViewer3D({ spec }: { spec: RocketSpec }) {
           <directionalLight position={[10, 16, 10]} intensity={1.7} color="#fff8f0" castShadow />
           <directionalLight position={[-8, 4, -6]} intensity={0.4} color="#c2cad6" />
           <Suspense fallback={<Html center>Loading…</Html>}>
-            <Rocket cfg={cfg} highlightStage={highlightStage} onStageClick={toggle} />
+            {cfg.launchMode === "air" ? (
+              // air-launched: horizontal, as it hangs under the carrier and drops
+              <group rotation={[0, 0, -Math.PI / 2]} position={[0, 0.5, 0]}>
+                <Rocket cfg={cfg} highlightStage={highlightStage} onStageClick={toggle} />
+              </group>
+            ) : (
+              <Rocket cfg={cfg} highlightStage={highlightStage} onStageClick={toggle} />
+            )}
           </Suspense>
           <OrbitControls enablePan={false} minDistance={7} maxDistance={32} autoRotate={selected == null} autoRotateSpeed={0.6} />
           <gridHelper args={[50, 50, "#16203a", "#0b1020"]} position={[0, -5.5, 0]} />
@@ -271,7 +320,16 @@ export default function RocketViewer3D({ spec }: { spec: RocketSpec }) {
       </div>
       <div className="absolute top-3 right-3 text-[10px] text-ink-4 font-mono">
         {cfg.boosters > 0 ? `${cfg.boosters} boosters · ` : ""}
-        {cfg.engines} engine{cfg.engines > 1 ? "s" : ""} · drag to rotate
+        {cfg.propulsion === "solid" ? (/haps/i.test(spec.name) ? "3 solid motors + HAPS (liquid)" : `${cfg.stages} solid motors`) : `${cfg.engines} engine${cfg.engines > 1 ? "s" : ""}`} · drag to rotate
+      </div>
+      <div className="pointer-events-none absolute left-3 top-3 max-w-[60%] font-mono text-[9px] uppercase leading-relaxed tracking-[0.14em] text-ink-4">
+        {cfg.launchMode === "air" && (
+          <span className="mb-1 block text-accent">
+            Air-launched{cfg.carrier ? ` from the ${cfg.carrier}` : ""}
+            {cfg.wing ? " · winged first stage" : ""}
+          </span>
+        )}
+        Illustrative model built from published specs, not an engineering CAD
       </div>
     </div>
   );
