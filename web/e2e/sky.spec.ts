@@ -119,7 +119,9 @@ test.describe("Your Sky", () => {
     const highest = await page.getByText(/Selected pass/i).locator("..").textContent();
     await page.goto(shared);
     await expect(page.getByText(/Selected pass/i)).toBeVisible({ timeout: 40_000 });
-    expect(await page.getByText(/Selected pass/i).locator("..").textContent()).toBe(highest);
+    // the pass itself must match; the archive photo below it loads on its own clock
+    const core = (t: string | null) => (t ?? "").split(/What it photographed|Photo of this pass|Its camera/)[0];
+    expect(core(await page.getByText(/Selected pass/i).locator("..").textContent())).toBe(core(highest));
   });
 
   test("the simulation clock plays, scrubs and returns to now", async ({ page }) => {

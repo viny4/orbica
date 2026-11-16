@@ -695,6 +695,15 @@ export function SatelliteTab({
                       </div>
                     ))}
                   </dl>
+                  {!hasScenePhoto(sel.norad) && !hasPassImage(sel.norad) && (
+                    <p className="mt-3 border border-line bg-surface/30 p-3 text-xs leading-relaxed text-ink-3">
+                      <span className="block font-mono text-[10px] uppercase tracking-[0.16em] text-ink-4">Photo of this pass</span>
+                      {cat?.kind === "station"
+                        ? "Crewed stations don't publish routine imaging of the ground, so there's no photo of this pass."
+                        : "This satellite's images aren't in a public archive Orbica can search, so there's no photo of this pass."}{" "}
+                      Real pass photos are available for Sentinel-2, Landsat 8/9 (the actual scene) and Terra, Aqua, Suomi NPP, NOAA-20/21 (NASA&apos;s daily images): pick one of their passes in the Passes tab.
+                    </p>
+                  )}
                   {hasScenePhoto(sel.norad) && (
                     <>
                       <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-3">What it photographed of {observer.name}</p>

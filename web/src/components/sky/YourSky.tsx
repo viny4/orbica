@@ -132,6 +132,36 @@ export default function YourSky() {
     });
   }, []);
   const immersive = !ui.place && !ui.panel && !ui.timeline && !ui.legend;
+  // ── Track view (F): the globe alone, full screen, chasing the satellite ──
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [track, setTrack] = useState(false);
+  const enterTrack = useCallback(() => {
+    setTrack(true);
+    if (selected) setFollow(true);
+    rootRef.current?.requestFullscreen?.().catch(() => {});
+  }, [selected]);
+  const exitTrack = useCallback(() => {
+    setTrack(false);
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }, []);
+  useEffect(() => {
+    const onFs = () => {
+      if (!document.fullscreenElement) setTrack(false);
+    };
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.metaKey || e.ctrlKey || e.altKey || (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable))) return;
+      if (e.key === "f" || e.key === "F") (track ? exitTrack : enterTrack)();
+      else if (e.key === "Escape" && track) exitTrack();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [track, enterTrack, exitTrack]);
+  const hideInTrack = track ? "!hidden" : "";
   // H: hide / show everything (not while typing)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -405,6 +435,18 @@ export default function YourSky() {
 
   // ── the selected satellite, at the simulation time ──
   const selEntry = selected && data ? data.byNorad.get(selected) ?? null : null;
+  // the selected satellite's exact position at any instant: the map calls this
+  // every animation frame, so it glides instead of stepping
+  const positionAt = useCallback(
+    (t: number) => {
+      if (!selEntry) return null;
+      const pts = groundTrack(selEntry.rec, t, t + 1000, 1);
+      if (pts.length < 2) return null;
+      const [a, b] = pts;
+      return { lat: a.lat, lng: a.lng, altKm: a.altKm, heading: bearing(a.lat, a.lng, b.lat, b.lng) };
+    },
+    [selEntry],
+  );
   const selLook = selEntry && observer ? look(selEntry.rec, observer, simTime) : null;
   const selPass = matchPass(passes, passId);
   // keep the selected pass id in step with recalculated passes
@@ -764,7 +806,8 @@ export default function YourSky() {
           follow,
           onUserMove: () => setFollow(false),
           acquisition,
-          covered: { left: ui.place, right: ui.panel, bottom: ui.timeline },
+          covered: track ? { left: false, right: false, bottom: false } : { left: ui.place, right: ui.panel, bottom: ui.timeline },
+          positionAt: selEntry ? positionAt : null,
         }
       : null;
 
@@ -793,11 +836,11 @@ export default function YourSky() {
   const ease = "transition-[transform,opacity,left,right,bottom] duration-500 ease-[cubic-bezier(0.6,0,0.2,1)] motion-reduce:transition-none";
   const off = "lg:pointer-events-none lg:opacity-0";
   return (
-    <div className="relative bg-[#05080d] pt-16 lg:h-[100svh] lg:overflow-hidden">
+    <div ref={rootRef} className={track ? "fixed inset-0 z-[80] bg-[#05080d]" : "relative bg-[#05080d] pt-16 lg:h-[100svh] lg:overflow-hidden"}>
       {/* ── the globe: full-bleed on desktop ── */}
-      <div className="relative h-[60svh] lg:absolute lg:inset-0 lg:top-16 lg:h-auto">
+      <div className={track ? "absolute inset-0" : "relative h-[60svh] lg:absolute lg:inset-0 lg:top-16 lg:h-auto"}>
         {mapProps && MapView ? <MapView {...mapProps} /> : mapErr ? <div className="absolute inset-0 grid place-items-center font-mono text-xs uppercase tracking-[0.2em] text-ink-4">The map couldn&apos;t load. Refresh to try again.</div> : <div className="sky-globe-skeleton" role="status" aria-label="Loading the globe" />}
-        <HudFrame className="max-lg:hidden" />
+        <HudFrame className={`max-lg:hidden ${hideInTrack}`} />
         {!data && !error && <Banner>Loading 16,000 orbits…</Banner>}
         {error && <Banner tone="danger">{error}</Banner>}
 
@@ -883,7 +926,7 @@ export default function YourSky() {
         )}
 
         {/* place: top-left */}
-        <div {...hidden(!ui.place)} className={`absolute left-3 top-3 z-30 w-[min(26rem,calc(100%-1.5rem))] px-4 py-3 lg:left-10 lg:top-10 ${glass} ${ease} ${ui.place ? "" : `lg:-translate-x-[calc(100%+3rem)] ${off}`}`}>
+        <div {...hidden(!ui.place)} className={`absolute left-3 top-3 z-30 w-[min(26rem,calc(100%-1.5rem))] px-4 py-3 lg:left-10 lg:top-10 ${glass} ${ease} ${hideInTrack} ${ui.place ? "" : `lg:-translate-x-[calc(100%+3rem)] ${off}`}`}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="font-mono text-[9px] uppercase tracking-[0.24em] text-accent">Your sky · observer</p>
@@ -917,7 +960,7 @@ export default function YourSky() {
         </div>
 
         {/* clock + imagery: top-right of the globe area */}
-        <div className={`absolute right-3 top-3 z-20 flex flex-col items-end gap-2 lg:top-10 ${ease} ${ui.panel ? "lg:right-[29rem]" : "lg:right-16"}`}>
+        <div className={`absolute right-3 top-3 z-20 flex flex-col items-end gap-2 lg:top-10 ${ease} ${hideInTrack} ${ui.panel ? "lg:right-[29rem]" : "lg:right-16"}`}>
           <div className="max-lg:hidden">
             <HudClock sceneTime={live ? null : simTime} />
           </div>
@@ -982,11 +1025,33 @@ export default function YourSky() {
             >
               {immersive ? "⤡ Show all" : "⤢ Full view"}
             </button>
+            <button
+              type="button"
+              onClick={enterTrack}
+              title="Track view: the globe alone, full screen, following the satellite (F)"
+              className="border-l border-line bg-accent/15 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-accent hover:bg-accent/25"
+            >
+              ◉ Track view
+            </button>
           </div>
         </div>
 
+        {track && (
+          <div className="absolute bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 border border-line bg-void/70 p-1 font-mono text-[10px] uppercase tracking-[0.14em] backdrop-blur-md">
+            <span className="px-3 py-1.5 text-ink-2">{selected ? nameOf(selected) : "Click a satellite to track it"}</span>
+            {selected && (
+              <button type="button" onClick={() => setFollow((f) => !f)} aria-pressed={follow} className={`px-3 py-1.5 ${follow ? "bg-accent/15 text-accent" : "text-ink-3 hover:text-ink"}`}>
+                ◎ Follow
+              </button>
+            )}
+            <button type="button" onClick={exitTrack} className="px-3 py-1.5 text-ink-3 hover:text-ink">
+              Exit · F
+            </button>
+          </div>
+        )}
+
         {/* legend: bottom-left, above the timeline */}
-        <div {...hidden(!ui.legend)} className={`absolute bottom-3 left-3 z-10 px-3 py-2 font-mono text-[10px] text-ink-3 max-sm:hidden lg:left-10 ${glass} ${ease} ${ui.timeline ? "lg:bottom-[13.5rem]" : "lg:bottom-8"} ${ui.legend ? "" : `lg:-translate-x-[calc(100%+3rem)] ${off}`}`}>
+        <div {...hidden(!ui.legend)} className={`absolute bottom-3 left-3 z-10 px-3 py-2 font-mono text-[10px] text-ink-3 max-sm:hidden lg:left-10 ${glass} ${ease} ${hideInTrack} ${ui.timeline ? "lg:bottom-[13.5rem]" : "lg:bottom-8"} ${ui.legend ? "" : `lg:-translate-x-[calc(100%+3rem)] ${off}`}`}>
           <div className="flex items-center gap-2">
             <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#05080d] bg-ink shadow-[0_0_0_1px_#f2f5f8]" /> You ({place.name})
           </div>
@@ -1011,7 +1076,7 @@ export default function YourSky() {
       </div>
 
       {/* ── panel: floating right on desktop ── */}
-      <aside {...hidden(!ui.panel)} className={`relative z-20 flex flex-col lg:absolute lg:bottom-8 lg:right-8 lg:top-[6.5rem] lg:w-[26rem] lg:shadow-2xl ${glass} max-lg:border-x-0 ${ease} ${ui.panel ? "" : `lg:translate-x-[calc(100%+3rem)] ${off}`}`}>
+      <aside {...hidden(!ui.panel)} className={`relative z-20 flex flex-col lg:absolute lg:bottom-8 lg:right-8 lg:top-[6.5rem] lg:w-[26rem] lg:shadow-2xl ${glass} max-lg:border-x-0 ${ease} ${hideInTrack} ${ui.panel ? "" : `lg:translate-x-[calc(100%+3rem)] ${off}`}`}>
         <div className="flex border-b border-line" role="tablist">
           {(["now", "passes", "sat", "sky"] as Tab[]).map((t) => (
             <button
@@ -1073,7 +1138,7 @@ export default function YourSky() {
       </aside>
 
       {/* ── timeline: floating bottom-left on desktop ── */}
-      <div {...hidden(!ui.timeline)} className={`relative z-10 lg:absolute lg:bottom-8 lg:left-10 ${ui.panel ? "lg:right-[29rem]" : "lg:right-8"} ${glass} max-lg:border-x-0 ${ease} ${ui.timeline ? "" : `lg:translate-y-[calc(100%+3rem)] ${off}`}`}>
+      <div {...hidden(!ui.timeline)} className={`relative z-10 lg:absolute lg:bottom-8 lg:left-10 ${ui.panel ? "lg:right-[29rem]" : "lg:right-8"} ${glass} max-lg:border-x-0 ${ease} ${hideInTrack} ${ui.timeline ? "" : `lg:translate-y-[calc(100%+3rem)] ${off}`}`}>
         <SkyTimelineBar
           from={from}
           to={to}

@@ -84,32 +84,44 @@ export interface SkyMapProps {
   /** A replayed pass's real archive photo of the place, developed onto the map
    *  line by line as the camera's scan line crosses it. */
   acquisition?: Acquisition | null;
+  /** The selected satellite's exact position at any time (SGP4), so the map
+   *  can move it every animation frame instead of on React updates. */
+  positionAt?: ((t: number) => { lat: number; lng: number; altKm: number; heading: number } | null) | null;
   /** Which floating panels cover the map (desktop), for camera framing. */
   covered?: { left: boolean; right: boolean; bottom: boolean };
   /** The user dragged the map (ends "follow"). */
   onUserMove?: () => void;
 }
 
-/** Night / twilight regions as polygons: for each longitude, the latitude where
- *  the Sun's elevation crosses `threshold`, closed through the dark pole. */
-function nightPolygon(t: number, threshold: number): [number, number][] {
+/** Night / twilight regions: for each longitude, the latitude where the Sun's
+ *  elevation crosses `threshold`, closed through the dark pole. Returned as
+ *  narrow 6° strips: one pole-to-pole polygon wrapping the whole globe is
+ *  triangulated wrongly by the globe projection (a black cap across the
+ *  planet), narrow strips are not. */
+function nightPolygons(t: number, threshold: number): [number, number][][][] {
   const when = new Date(t);
   const sun = subSolarPoint(when);
-  const darkPole = sun.lat >= 0 ? -89.9 : 89.9;
+  const darkPole = sun.lat >= 0 ? -85 : 85;
   const dir = darkPole < 0 ? 1 : -1; // walk from the dark pole towards the Sun
-  const ring: [number, number][] = [[-180, darkPole]];
-  for (let lng = -180; lng <= 180; lng += 2) {
-    let edge = -darkPole; // whole meridian dark (polar night) → other pole
-    for (let lat = darkPole; dir > 0 ? lat <= 89.9 : lat >= -89.9; lat += dir) {
-      if (sunElevation(lat, lng, when) > threshold) {
-        edge = lat;
-        break;
-      }
+  const edgeAt = (lng: number) => {
+    for (let lat = darkPole; dir > 0 ? lat <= 85 : lat >= -85; lat += dir) {
+      if (sunElevation(lat, lng, when) > threshold) return lat;
     }
-    ring.push([lng, Math.max(-89.9, Math.min(89.9, edge))]);
+    return -darkPole; // whole meridian dark (polar night)
+  };
+  const STEP = 2;
+  const WIDTH = 6;
+  const edges: [number, number][] = [];
+  for (let lng = -180; lng <= 180; lng += STEP) edges.push([lng, edgeAt(lng)]);
+  const strips: [number, number][][][] = [];
+  for (let i = 0; i + 1 < edges.length; i += WIDTH / STEP) {
+    const part = edges.slice(i, i + WIDTH / STEP + 1);
+    // skip strips that are fully lit (edge at the dark pole)
+    if (part.every(([, lat]) => lat === darkPole)) continue;
+    const ring: [number, number][] = [[part[0][0], darkPole], ...part, [part[part.length - 1][0], darkPole], [part[0][0], darkPole]];
+    strips.push([ring]);
   }
-  ring.push([180, darkPole], [-180, darkPole]);
-  return ring;
+  return strips;
 }
 
 export type Basemap = "night" | "day" | "date";
@@ -206,7 +218,7 @@ export interface Acquisition {
   vKmS: number;
 }
 
-export default function SkyMap({ observer, sats, selection, hovered, onHover, onSelect, onMapClick, frameKey, showHigh, basemap, imageryDate, satsNext, span, getTime, onTrackHover, onTrackClick, follow = false, onUserMove, acquisition = null, covered = { left: true, right: true, bottom: true } }: SkyMapProps) {
+export default function SkyMap({ observer, sats, selection, hovered, onHover, onSelect, onMapClick, frameKey, showHigh, basemap, imageryDate, satsNext, span, getTime, onTrackHover, onTrackClick, follow = false, onUserMove, acquisition = null, covered = { left: true, right: true, bottom: true }, positionAt = null }: SkyMapProps) {
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const [ready, setReady] = useState(false);
@@ -522,7 +534,7 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
     if (!map || !ready) return;
     const t = minute * 60_000;
     (map.getSource("nightshade") as GeoJSONSource).setData(
-      fc([-0.833, -6, -12].map((th, i) => ({ type: "Feature", properties: { band: i }, geometry: { type: "Polygon", coordinates: [nightPolygon(t, th)] } }))),
+      fc([-0.833, -6, -12].map((th, i) => ({ type: "Feature", properties: { band: i }, geometry: { type: "MultiPolygon", coordinates: nightPolygons(t, th) } }))),
     );
   }, [minute, ready]);
 
@@ -579,6 +591,30 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
     );
   }, [selection, ready, observer.lat, observer.lng]);
 
+  // ── the selected satellite, exactly where it is this frame ──
+  const posAtRef = useRef(positionAt);
+  posAtRef.current = positionAt;
+  const livePos = useRef<{ lat: number; lng: number; altKm: number; heading: number } | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    let raf = 0;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const f = posAtRef.current;
+      const p = f ? f(latest.current.getTime()) : null;
+      livePos.current = p;
+      const m = satMarker.current;
+      if (p && m) {
+        m.setLngLat([unwrapNear(p.lng, obsLngRef.current), p.lat]);
+        drawOverlay.current?.();
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [ready]);
+  const drawOverlay = useRef<(() => void) | null>(null);
+
   // callout beside the selected satellite: name, NORAD, live altitude
   useEffect(() => {
     const map = mapRef.current;
@@ -593,13 +629,28 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
       const el = document.createElement("div");
       el.className = "sky-sat";
       el.innerHTML =
-        '<svg class="sky-sat-icon" viewBox="-20 -20 40 40" aria-hidden="true">' +
-        '<g stroke="#f2f5f8" stroke-width="1.2">' +
-        '<rect x="-16" y="-4" width="10" height="8" fill="#1e3a5f"/><line x1="-13" y1="-4" x2="-13" y2="4"/><line x1="-10" y1="-4" x2="-10" y2="4"/>' +
-        '<rect x="6" y="-4" width="10" height="8" fill="#1e3a5f"/><line x1="10" y1="-4" x2="10" y2="4"/><line x1="13" y1="-4" x2="13" y2="4"/>' +
-        '<line x1="-6" y1="0" x2="-4" y2="0"/><line x1="4" y1="0" x2="6" y2="0"/>' +
-        '<rect x="-4" y="-5" width="8" height="10" fill="#dfe5ec"/><circle cx="0" cy="-7.5" r="1.6" fill="#7cc4ff" stroke="none"/>' +
-        "</g></svg>" +
+        // a small spacecraft, top-down: foil-wrapped bus, two solar wings with
+        // a cell grid lit from one side, a dish and a soft halo of reflected light
+        '<svg class="sky-sat-icon" viewBox="-28 -28 56 56" aria-hidden="true">' +
+        '<defs>' +
+        '<linearGradient id="ssPanel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b6fa8"/><stop offset=".55" stop-color="#16345c"/><stop offset="1" stop-color="#0b1d36"/></linearGradient>' +
+        '<linearGradient id="ssFoil" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6dc8c"/><stop offset=".5" stop-color="#c99a3c"/><stop offset="1" stop-color="#8a6420"/></linearGradient>' +
+        '<radialGradient id="ssGlow"><stop offset="0" stop-color="#7cc4ff" stop-opacity=".45"/><stop offset="1" stop-color="#7cc4ff" stop-opacity="0"/></radialGradient>' +
+        '<pattern id="ssCells" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M3 0H0V3" fill="none" stroke="#9cc6f0" stroke-opacity=".35" stroke-width=".4"/></pattern>' +
+        "</defs>" +
+        '<circle r="16" fill="url(#ssGlow)"/>' +
+        // wings + struts
+        '<rect x="-25" y="-5" width="15" height="10" rx=".6" fill="url(#ssPanel)" stroke="#c9d6e4" stroke-width=".5"/><rect x="-25" y="-5" width="15" height="10" fill="url(#ssCells)"/>' +
+        '<rect x="10" y="-5" width="15" height="10" rx=".6" fill="url(#ssPanel)" stroke="#c9d6e4" stroke-width=".5"/><rect x="10" y="-5" width="15" height="10" fill="url(#ssCells)"/>' +
+        '<path d="M-10 0H-5M5 0H10" stroke="#c9d6e4" stroke-width="1.2"/>' +
+        // bus in gold foil, with a radiator panel and a dish
+        '<rect x="-5" y="-6.5" width="10" height="13" rx="1" fill="url(#ssFoil)" stroke="#5a4316" stroke-width=".5"/>' +
+        '<path d="M-5 -2.5H5M-5 2H5" stroke="#7a5a1c" stroke-width=".4" stroke-opacity=".7"/>' +
+        '<rect x="-3.2" y="3.4" width="6.4" height="2.4" fill="#e8edf3" fill-opacity=".85"/>' +
+        '<ellipse cx="0" cy="-8.6" rx="3.4" ry="1.7" fill="#eef2f6" stroke="#9aa6b4" stroke-width=".4"/><path d="M0 -8.6V-11" stroke="#eef2f6" stroke-width=".6"/>' +
+        // heading notch (direction of travel)
+        '<path d="M0 -14.5l1.6 2.4h-3.2z" fill="#7cc4ff"/>' +
+        "</svg>" +
         '<div class="sky-sat-model"></div>' +
         '<span class="sky-sat-line"></span><span class="sky-sat-box"><b></b><i></i></span>';
       satMarker.current = new maplibregl.Marker({ element: el, anchor: "center" });
@@ -609,7 +660,8 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
     el.querySelector("i")!.textContent = selection.subtitle;
     el.classList.toggle("has-model", selection.norad === 25544);
     setModelEl(el.querySelector(".sky-sat-model") as HTMLElement);
-    satMarker.current.setLngLat([unwrapNear(selection.lng, observer.lng), selection.lat]).addTo(map);
+    const lp = livePos.current;
+    satMarker.current.setLngLat(lp ? [unwrapNear(lp.lng, observer.lng), lp.lat] : [unwrapNear(selection.lng, observer.lng), selection.lat]).addTo(map);
   }, [selection, ready, observer.lng]);
 
   // Each frame: lift the satellite above its ground point by its altitude
@@ -619,13 +671,21 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
     const map = mapRef.current;
     if (!map || !ready) return;
     const update = () => {
-      const s = selRef.current;
+      const sel = selRef.current;
       const svg = fanSvg.current;
       if (!svg) return;
-      if (!s) {
+      if (!sel) {
         svg.innerHTML = "";
         return;
       }
+      // this frame's exact position; the fan (computed per React update) is
+      // carried along by the same small offset
+      const lp = livePos.current;
+      const dLat = lp ? lp.lat - sel.lat : 0;
+      const dLng = lp ? ((lp.lng - sel.lng + 540) % 360) - 180 : 0;
+      const s = lp
+        ? { ...sel, lat: lp.lat, lng: lp.lng, altKm: lp.altKm, heading: lp.heading, fan: sel.fan ? { left: [sel.fan.left[0] + dLng, sel.fan.left[1] + dLat] as [number, number], right: [sel.fan.right[0] + dLng, sel.fan.right[1] + dLat] as [number, number] } : null }
+        : sel;
       const ref = obsLngRef.current;
       const g = map.project([unwrapNear(s.lng, ref), s.lat]);
       const n = map.project([unwrapNear(s.lng, ref), s.lat > 80 ? s.lat - 1 : s.lat + 1]);
@@ -656,9 +716,11 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
       svg.innerHTML = html;
     };
     map.on("render", update);
+    drawOverlay.current = update;
     update();
     return () => {
       map.off("render", update);
+      drawOverlay.current = null;
     };
   }, [ready]);
 
@@ -747,11 +809,15 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
       last = ts;
       const { selection: sel, acquisition: a, observer: o } = chase.current;
       if (!sel || map.isEasing()) return; // let a flight finish first
-      base ??= { zoom: Math.max(3.4, Math.min(map.getZoom(), 6)), pitch: Math.min(map.getPitch(), 35) };
-      let lng = unwrapNear(sel.lng, o.lng);
-      let lat = sel.lat;
+      const lp = livePos.current ?? { lat: sel.lat, lng: sel.lng, heading: sel.heading };
+      // a chase camera: low behind the satellite, looking along its direction
+      // of travel, the Earth turning beneath it
+      base ??= { zoom: Math.max(3.6, Math.min(map.getZoom(), 5.2)), pitch: 52 };
+      let lng = unwrapNear(lp.lng, o.lng);
+      let lat = lp.lat;
       let zoom = base.zoom;
       let pitch = base.pitch;
+      let bearing = lp.heading;
       if (a) {
         const w = smooth(-45_000, -6_000, latest.current.getTime() - a.tc);
         const [bw, bs, be, bn] = a.box;
@@ -759,11 +825,20 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
         lat += ((bs + bn) / 2 - lat) * w;
         zoom += (10.2 - zoom) * w;
         pitch += (0 - pitch) * w;
+        bearing = bearing * (1 - w); // settle north-up over the photo
       }
       const c = map.getCenter();
       const k = reducedMotion() ? 1 : 1 - Math.exp(-dt / 0.35);
+      const kb = reducedMotion() ? 1 : 1 - Math.exp(-dt / 1.2); // turn slowly: no whip
       const cl = unwrapNear(c.lng, lng);
-      map.jumpTo({ center: [cl + (lng - cl) * k, c.lat + (lat - c.lat) * k], zoom: map.getZoom() + (zoom - map.getZoom()) * k, pitch: map.getPitch() + (pitch - map.getPitch()) * k });
+      const b0 = map.getBearing();
+      const db = ((bearing - b0 + 540) % 360) - 180;
+      map.jumpTo({
+        center: [cl + (lng - cl) * k, c.lat + (lat - c.lat) * k],
+        zoom: map.getZoom() + (zoom - map.getZoom()) * k,
+        pitch: map.getPitch() + (pitch - map.getPitch()) * k,
+        bearing: b0 + db * kb,
+      });
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
