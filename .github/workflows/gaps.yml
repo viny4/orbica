@@ -1,0 +1,52 @@
+name: Data Gaps
+
+# Daily 04:00 UTC: fill empty fields from Wikidata, then (with GEMINI_API_KEY)
+# from sources Gemini finds and our code verifies, and draft missing
+# descriptions for review. Mondays also send the weekly gap report.
+# Manual run: choose an action; approve / reject take draft ids ("12,13").
+# (services/pipeline/src/seed/gaps.py)
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "fill | report | drafts | approve | reject"
+        required: true
+        default: fill
+      ids:
+        description: "Draft ids for approve / reject, e.g. 12,13"
+        required: false
+        default: ""
+
+jobs:
+  gaps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: services/pipeline
+    env:
+      POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Manual action
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: python -m src.seed.gaps "${{ inputs.action }}" --ids "${{ inputs.ids }}"
+      - name: Daily fill and drafts
+        if: ${{ github.event_name == 'schedule' }}
+        run: |
+          python -m src.seed.gaps fill --limit 40
+          python -m src.seed.gaps drafts --limit 10
+      - name: Weekly report (Mondays)
+        if: ${{ github.event_name == 'schedule' && github.event.schedule == '0 4 * * *' }}
+        run: |
+          if [ "$(date -u +%u)" = "1" ]; then python -m src.seed.gaps report; fi
