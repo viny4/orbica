@@ -435,15 +435,33 @@ def review(ids: list[int], approve: bool) -> int:
     return done
 
 
+def probe() -> None:
+    """Which Gemini models this key can use, with and without Google Search."""
+    global GEMINI_MODEL
+    models = list(dict.fromkeys([GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-lite-latest"]))
+    with httpx.Client(headers=HEADERS, timeout=60) as client:
+        for m in models:
+            for search in (False, True):
+                GEMINI_MODEL = m
+                try:
+                    out = gemini(client, "Reply with the JSON {\"value\": 1}.", search=search)
+                    log.info("probe %s search=%s: OK %s", m, search, (out or "")[:40].replace("\n", " "))
+                except Exception as e:  # noqa: BLE001
+                    log.info("probe %s search=%s: FAIL %s", m, search, str(e)[:80])
+                time.sleep(3)
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     p = argparse.ArgumentParser(prog="python -m src.seed.gaps")
-    p.add_argument("action", choices=["report", "fill", "drafts", "approve", "reject"])
+    p.add_argument("action", choices=["report", "fill", "drafts", "approve", "reject", "probe"])
     p.add_argument("--limit", type=int, default=40)
     p.add_argument("--ids", default="")
     p.add_argument("--dry-run", action="store_true")
     a = p.parse_args(argv)
-    if a.action == "report":
+    if a.action == "probe":
+        probe()
+    elif a.action == "report":
         report(a.dry_run)
     elif a.action == "fill":
         fill(a.limit, a.dry_run)
