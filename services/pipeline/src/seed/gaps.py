@@ -282,10 +282,11 @@ def fill(limit: int = 40, dry_run: bool = False) -> dict[str, int]:
             with cursor() as cur:
                 cur.execute(
                     f"""SELECT id, name, {', '.join(fields)} FROM {table} t WHERE {where} AND ({cond})
-                        AND NOT EXISTS (SELECT 1 FROM field_provenance p WHERE p.entity_id = t.id AND p.method = 'checked-none'
-                                        AND p.filled_at > now() - interval '30 days')
+                        AND NOT EXISTS (SELECT 1 FROM field_provenance p WHERE p.entity_id = t.id
+                                        AND p.method = ANY(%s) AND p.filled_at > now() - interval '30 days')
                         ORDER BY random() LIMIT %s""",
-                    (limit,),
+                    # a Wikidata-only miss mustn't stop the AI from trying later
+                    (["checked-none"] if use_ai else ["checked-none", "checked-none-wikidata"], limit),
                 )
                 rows = cur.fetchall()
             for row in rows:
@@ -337,8 +338,9 @@ def fill(limit: int = 40, dry_run: bool = False) -> dict[str, int]:
                     if not dry_run:
                         with cursor() as cur:  # don't re-ask about this one for 30 days
                             cur.execute("""INSERT INTO field_provenance (entity_type, entity_id, field, value, method, source)
-                                           VALUES (%s, %s, '*', '', 'checked-none', 'no source') ON CONFLICT (entity_type, entity_id, field)
-                                           DO UPDATE SET filled_at = now()""", (etype, row["id"]))
+                                           VALUES (%s, %s, '*', '', %s, 'no source') ON CONFLICT (entity_type, entity_id, field)
+                                           DO UPDATE SET method = EXCLUDED.method, filled_at = now()""",
+                                        (etype, row["id"], "checked-none" if use_ai else "checked-none-wikidata"))
                     continue
                 for f, (v, method, url, quote, source) in found.items():
                     stats["wikidata" if method == "wikidata" else "gemini"] += 1
