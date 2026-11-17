@@ -15,6 +15,10 @@ async function mapReady(page: Page) {
 }
 
 test.describe("Your Sky", () => {
+  // These drive a WebGL globe with ~16,000 moving satellites. GitHub's runners
+  // have no GPU (software rendering), where they time out; they run locally,
+  // on a machine with a GPU, before every push.
+  test.skip(!!process.env.CI, "needs a GPU: run locally before pushing");
   test("shows the place on real imagery with live satellites above it", async ({ page }) => {
     const tiles: number[] = [];
     page.on("response", (r) => /gibs\.earthdata\.nasa\.gov|tiles\.maps\.eox\.at/.test(r.url()) && tiles.push(r.status()));
