@@ -444,7 +444,12 @@ export default function YourSky() {
       const pts = groundTrack(selEntry.rec, t, t + 1000, 1);
       if (pts.length < 2) return null;
       const [a, b] = pts;
-      return { lat: a.lat, lng: a.lng, altKm: a.altKm, heading: bearing(a.lat, a.lng, b.lat, b.lng) };
+      // ground-track speed scaled to orbital height: the satellite's own speed
+      const R = 6371;
+      const p1 = (a.lat * Math.PI) / 180, p2 = (b.lat * Math.PI) / 180;
+      const dl = ((b.lng - a.lng) * Math.PI) / 180;
+      const ang = Math.acos(Math.min(1, Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(dl)));
+      return { lat: a.lat, lng: a.lng, altKm: a.altKm, heading: bearing(a.lat, a.lng, b.lat, b.lng), speedKmS: ang * (R + a.altKm) };
     },
     [selEntry],
   );

@@ -86,7 +86,7 @@ export interface SkyMapProps {
   acquisition?: Acquisition | null;
   /** The selected satellite's exact position at any time (SGP4), so the map
    *  can move it every animation frame instead of on React updates. */
-  positionAt?: ((t: number) => { lat: number; lng: number; altKm: number; heading: number } | null) | null;
+  positionAt?: ((t: number) => { lat: number; lng: number; altKm: number; heading: number; speedKmS?: number } | null) | null;
   /** Which floating panels cover the map (desktop), for camera framing. */
   covered?: { left: boolean; right: boolean; bottom: boolean };
   /** The user dragged the map (ends "follow"). */
@@ -256,12 +256,14 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
         // the view from orbit: black space above a bright blue limb, with a
         // pale haze over distant land when the camera tilts to the horizon
         sky: {
+          // a thin bright limb, but a deep-blue haze: a pale fog glowed like
+          // mist over the night side
           "sky-color": "#061226",
-          "horizon-color": "#8cc4ff",
-          "fog-color": "#a8cff5",
-          "sky-horizon-blend": 0.7,
-          "horizon-fog-blend": 0.75,
-          "fog-ground-blend": ["interpolate", ["linear"], ["zoom"], 3, 0.92, 8, 0.6, 12, 0.35],
+          "horizon-color": "#6fb2ff",
+          "fog-color": "#16304f",
+          "sky-horizon-blend": 0.55,
+          "horizon-fog-blend": 0.5,
+          "fog-ground-blend": ["interpolate", ["linear"], ["zoom"], 3, 0.97, 8, 0.8, 12, 0.6],
           "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 6, 1, 10, 0.35],
         },
         sources: {
@@ -450,7 +452,10 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
           cb.current.onTrackHover?.(null, null, null);
         });
       }
-      map.on("dragstart", () => cb.current.onUserMove?.());
+      // a drag ends a fly-to framing, but not Follow: the chase glides back
+      map.on("dragstart", () => {
+        if (!followRef.current) cb.current.onUserMove?.();
+      });
       setReady(true);
     });
 
@@ -631,16 +636,42 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
   // ── the selected satellite, exactly where it is this frame ──
   const posAtRef = useRef(positionAt);
   posAtRef.current = positionAt;
-  const livePos = useRef<{ lat: number; lng: number; altKm: number; heading: number } | null>(null);
+  const livePos = useRef<{ lat: number; lng: number; altKm: number; heading: number; speedKmS?: number } | null>(null);
+  const telemetry = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
+    const hud = document.createElement("div");
+    hud.className = "sky-telemetry";
+    hud.hidden = true;
+    map.getContainer().appendChild(hud);
+    telemetry.current = hud;
+    let hudAt = 0;
     let raf = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
       const f = posAtRef.current;
       const p = f ? f(latest.current.getTime()) : null;
       livePos.current = p;
+      const hud = telemetry.current;
+      if (hud) {
+        if (p && followRef.current && chase.current.selection) {
+          hud.hidden = false;
+          const now = performance.now();
+          if (now - hudAt > 100) {
+            hudAt = now;
+            const sel = chase.current.selection;
+            const lat = `${Math.abs(p.lat).toFixed(2)}°${p.lat >= 0 ? "N" : "S"}`;
+            const lng = `${Math.abs(p.lng).toFixed(2)}°${p.lng >= 0 ? "E" : "W"}`;
+            hud.innerHTML =
+              `<b>${sel.title.replace(/</g, "&lt;")}</b>` +
+              `<span><i>ALT</i>${Math.round(p.altKm).toLocaleString()} km</span>` +
+              `<span><i>VEL</i>${(p.speedKmS ?? 0).toFixed(2)} km/s</span>` +
+              `<span><i>POS</i>${lat} ${lng}</span>` +
+              `<span><i>HDG</i>${Math.round((p.heading + 360) % 360)}°</span>`;
+          }
+        } else hud.hidden = true;
+      }
       const m = satMarker.current;
       if (p && m) {
         m.setLngLat([unwrapNear(p.lng, obsLngRef.current), p.lat]);
@@ -648,7 +679,11 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
       }
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      hud.remove();
+      telemetry.current = null;
+    };
   }, [ready]);
   const drawOverlay = useRef<(() => void) | null>(null);
 
@@ -827,34 +862,66 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
     };
   }, [ready, acquisition?.url, acquisition?.tc]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // follow the selected satellite: a damped chase every frame (never a string
-  // of restarted eases). During a replay of an imaged pass the chase dives onto
-  // the place as the scan line closes on it, so the photo develops large, then
-  // settles top-down over it. A drag ends it (onUserMove).
+  // ── Follow: a cinematic chase camera ──
+  // Starts with a slow fly-in to a low pose behind the satellite, then tracks
+  // it every frame (damped, never restarted eases) looking along its direction
+  // of travel, with a gentle drift so it feels like a camera, not a lock.
+  // Your own moves are respected: zoom, tilt and rotate become the new framing;
+  // a drag pans freely and the camera glides back to the satellite after.
+  // During a replay of an imaged pass it dives onto the place as the scan line
+  // closes on it, then settles top-down over the photo.
   const chase = useRef({ selection, acquisition, observer });
   chase.current = { selection, acquisition, observer };
+  const followRef = useRef(follow);
+  followRef.current = follow;
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready || !follow) return;
     let raf = 0;
     let last = performance.now();
-    // the framing to hold, taken once any flight in progress has landed
-    let base: { zoom: number; pitch: number } | null = null;
+    const t0 = performance.now();
+    const frame = { zoom: Math.max(3.8, Math.min(map.getZoom() + 0.6, 5.4)), pitch: 62, turn: 0 }; // turn: bearing relative to heading
+    let userUntil = 0;
+    const wrap = (d: number) => ((d + 540) % 360) - 180;
+
+    // the opening shot
+    const sel0 = chase.current.selection;
+    const lp0 = livePos.current ?? (sel0 ? { lat: sel0.lat, lng: sel0.lng, heading: sel0.heading } : null);
+    if (lp0 && !reducedMotion()) {
+      map.flyTo({ center: [unwrapNear(lp0.lng, chase.current.observer.lng), lp0.lat], zoom: frame.zoom, pitch: frame.pitch, bearing: lp0.heading, duration: 2800, easing: easeInOut, essential: true });
+    }
+
+    // any wheel, drag, pinch or rotate pauses the chase; once you let go, your
+    // zoom / tilt / rotation become its framing and it glides back on target
+    let userActive = false;
+    const poke = (e: Event) => {
+      if (e.type === "pointermove" && !(e as PointerEvent).buttons) return;
+      userUntil = performance.now() + 900;
+      userActive = true;
+    };
+    const el = map.getCanvasContainer();
+    const evs = ["wheel", "pointerdown", "pointermove", "touchstart", "touchmove"] as const;
+    evs.forEach((t) => el.addEventListener(t, poke, { passive: true }));
     const step = (ts: number) => {
       raf = requestAnimationFrame(step);
       const dt = Math.min(0.1, (ts - last) / 1000);
       last = ts;
       const { selection: sel, acquisition: a, observer: o } = chase.current;
-      if (!sel || map.isEasing()) return; // let a flight finish first
+      if (!sel || map.isEasing() || ts < userUntil) return;
       const lp = livePos.current ?? { lat: sel.lat, lng: sel.lng, heading: sel.heading };
-      // a chase camera: low behind the satellite, looking along its direction
-      // of travel, the Earth turning beneath it
-      base ??= { zoom: Math.max(3.6, Math.min(map.getZoom(), 5.2)), pitch: 62 };
+      if (userActive) {
+        userActive = false;
+        frame.zoom = map.getZoom();
+        frame.pitch = map.getPitch();
+        frame.turn = wrap(map.getBearing() - lp.heading);
+      }
+      const life = reducedMotion() ? 0 : 1;
+      const tt = (ts - t0) / 1000;
       let lng = unwrapNear(lp.lng, o.lng);
       let lat = lp.lat;
-      let zoom = base.zoom;
-      let pitch = base.pitch;
-      let bearing = lp.heading;
+      let zoom = frame.zoom + life * 0.06 * Math.sin(tt / 11);
+      let pitch = Math.min(84, frame.pitch + life * 1.8 * Math.sin(tt / 13));
+      let bearing = lp.heading + frame.turn + life * 3.5 * Math.sin(tt / 9);
       if (a) {
         const w = smooth(-45_000, -6_000, latest.current.getTime() - a.tc);
         const [bw, bs, be, bn] = a.box;
@@ -865,20 +932,24 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
         bearing = bearing * (1 - w); // settle north-up over the photo
       }
       const c = map.getCenter();
-      const k = reducedMotion() ? 1 : 1 - Math.exp(-dt / 0.35);
-      const kb = reducedMotion() ? 1 : 1 - Math.exp(-dt / 1.2); // turn slowly: no whip
+      const k = reducedMotion() ? 1 : 1 - Math.exp(-dt / 0.45);
+      const kb = reducedMotion() ? 1 : 1 - Math.exp(-dt / 1.4); // turn slowly: no whip
       const cl = unwrapNear(c.lng, lng);
       const b0 = map.getBearing();
-      const db = ((bearing - b0 + 540) % 360) - 180;
       map.jumpTo({
         center: [cl + (lng - cl) * k, c.lat + (lat - c.lat) * k],
         zoom: map.getZoom() + (zoom - map.getZoom()) * k,
         pitch: map.getPitch() + (pitch - map.getPitch()) * k,
-        bearing: b0 + db * kb,
+        bearing: b0 + wrap(bearing - b0) * kb,
       });
     };
     raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
+    map.getContainer().classList.add("is-following");
+    return () => {
+      cancelAnimationFrame(raf);
+      evs.forEach((t) => el.removeEventListener(t, poke));
+      map.getContainer().classList.remove("is-following");
+    };
   }, [follow, ready]);
 
   // rise / highest / set labels as HTML markers (raster style has no glyphs)
