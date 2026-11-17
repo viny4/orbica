@@ -20,8 +20,8 @@ const LAYERS: Record<number, { layer: string; label: string }> = {
 };
 export const hasPassImage = (norad: number) => norad in LAYERS;
 
-/** Sentinel-2 cloudless (EOX, 2021): reference imagery of the ground. */
-export const EOX_TILE = (z: number, x: number, y: number) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/${z}/${y}/${x}.jpg`;
+/** Sentinel-2 cloudless (EOX, 2016, CC BY 4.0): reference imagery of the ground. */
+export const EOX_TILE = (z: number, x: number, y: number) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/${z}/${y}/${x}.jpg`;
 
 const N = 3;
 const NICE = [1, 2, 5, 10, 20, 50, 100, 200, 500];

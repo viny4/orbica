@@ -125,6 +125,8 @@ function nightPolygons(t: number, threshold: number): [number, number][][][] {
 }
 
 export type Basemap = "night" | "day" | "date";
+const DEM_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+const ATTR_DEM = 'Terrain: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Mapzen / AWS Terrain Tiles</a>';
 const GIBS = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best";
 const dateTiles = (d: string) => [`${GIBS}/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/${d}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`];
 
@@ -134,7 +136,7 @@ const FOOTPRINT_KM = 1800;
 const R = 6371;
 const RAD = Math.PI / 180;
 const ATTR_S2 =
-  '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by <a href="https://eox.at" target="_blank" rel="noopener">EOX</a> (contains modified Copernicus Sentinel data 2021)';
+  '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by <a href="https://eox.at" target="_blank" rel="noopener">EOX</a> (contains modified Copernicus Sentinel data 2016), CC BY 4.0';
 const ATTR_NASA = 'Imagery: <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a> (Black Marble / VIIRS)';
 const ATTR_LABELS = 'Labels © <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>';
 
@@ -246,16 +248,24 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
       minZoom: 0.8,
       maxZoom: 17,
       attributionControl: false,
-      maxPitch: 70,
+      // steep enough to look along the curve of the Earth to the horizon
+      maxPitch: 85,
       style: {
         version: 8,
         projection: { type: "globe" },
+        // the view from orbit: black space above a bright blue limb, with a
+        // pale haze over distant land when the camera tilts to the horizon
         sky: {
-          "sky-color": "#05080d",
-          "horizon-color": "#1e3a5f",
-          "fog-color": "#05080d",
-          "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 5, 1, 7, 0],
+          "sky-color": "#061226",
+          "horizon-color": "#8cc4ff",
+          "fog-color": "#a8cff5",
+          "sky-horizon-blend": 0.7,
+          "horizon-fog-blend": 0.75,
+          "fog-ground-blend": ["interpolate", ["linear"], ["zoom"], 3, 0.92, 8, 0.6, 12, 0.35],
+          "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 6, 1, 10, 0.35],
         },
+        // real relief: open elevation tiles (Mapzen / AWS Terrain Tiles)
+        terrain: { source: "dem", exaggeration: 1.4 },
         sources: {
           night: {
             type: "raster",
@@ -273,11 +283,15 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
           },
           imagery: {
             type: "raster",
-            tiles: ["https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg"],
+            // the 2016 mosaic: CC BY 4.0 (EOX's 2018+ mosaics are non-commercial only)
+            tiles: ["https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"],
             tileSize: 256,
             maxzoom: 15,
             attribution: ATTR_S2,
           },
+          dem: { type: "raster-dem", tiles: [DEM_TILES], encoding: "terrarium", tileSize: 256, maxzoom: 13, attribution: ATTR_DEM },
+          // hillshade reads its own copy of the elevation (MapLibre's advice)
+          relief: { type: "raster-dem", tiles: [DEM_TILES], encoding: "terrarium", tileSize: 256, maxzoom: 12 },
           labels: {
             type: "raster",
             tiles: ["https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"],
@@ -291,6 +305,18 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
           { id: "night", type: "raster", source: "night", layout: { visibility: basemap === "night" ? "visible" : "none" }, paint: { "raster-brightness-min": 0.02, "raster-contrast": 0.15, "raster-saturation": -0.1 } },
           { id: "imagery", type: "raster", source: "imagery", layout: { visibility: basemap === "day" ? "visible" : "none" }, paint: { "raster-brightness-max": 0.82, "raster-saturation": -0.15, "raster-contrast": 0.05 } },
           { id: "date", type: "raster", source: "date", layout: { visibility: basemap === "date" ? "visible" : "none" }, paint: { "raster-brightness-max": 0.9 } },
+          {
+            id: "relief",
+            type: "hillshade",
+            source: "relief",
+            layout: { visibility: basemap === "night" ? "none" : "visible" },
+            paint: {
+              "hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"], 3, 0.15, 7, 0.35, 11, 0.45],
+              "hillshade-shadow-color": "#0b1a2b",
+              "hillshade-highlight-color": "#ffffff",
+              "hillshade-accent-color": "#0b1a2b",
+            },
+          },
           { id: "labels", type: "raster", source: "labels", paint: { "raster-opacity": basemap === "night" ? 0.55 : 0.9 } },
         ],
       },
@@ -812,7 +838,7 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
       const lp = livePos.current ?? { lat: sel.lat, lng: sel.lng, heading: sel.heading };
       // a chase camera: low behind the satellite, looking along its direction
       // of travel, the Earth turning beneath it
-      base ??= { zoom: Math.max(3.6, Math.min(map.getZoom(), 5.2)), pitch: 52 };
+      base ??= { zoom: Math.max(3.6, Math.min(map.getZoom(), 5.2)), pitch: 62 };
       let lng = unwrapNear(lp.lng, o.lng);
       let lat = lp.lat;
       let zoom = base.zoom;

@@ -888,7 +888,7 @@ export default function YourSky() {
               </button>
             </div>
             <div className="mt-2">
-              <TileView url={EOX_TILE} z={10} lat={inspect.lat} lng={inspect.lng} label="REFERENCE · SENTINEL-2" credit="EOX · 2021 mosaic" />
+              <TileView url={EOX_TILE} z={10} lat={inspect.lat} lng={inspect.lng} label="REFERENCE · SENTINEL-2" credit="EOX s2cloudless 2016 · CC BY 4.0" />
               <p className="mt-1 text-[10px] leading-snug text-ink-4">Cloud-free reference imagery of the ground below, not a photo taken by {nameOf(selEntry.norad)}.</p>
             </div>
             <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums">
