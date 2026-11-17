@@ -205,6 +205,13 @@ def verify(client: httpx.Client, answer: dict[str, Any]) -> tuple[bool, str]:
     url, quote, value = answer.get("source_url") or "", (answer.get("quote") or "").strip(), answer.get("value")
     if value in (None, "") or not url.startswith("http") or len(quote) < 12:
         return False, "no value, source or quote"
+    if "vertexaisearch.cloud.google.com" in url:
+        # Google's grounding redirect: follow it to the real page first
+        try:
+            url = str(client.get(url, timeout=20).url)
+            answer["source_url"] = url
+        except Exception as e:  # noqa: BLE001
+            return False, f"source redirect didn't open ({type(e).__name__})"
     if not TRUSTED.search(url):
         return False, f"source not on the trusted list: {url}"
     try:
@@ -316,8 +323,12 @@ def fill(limit: int = 40, dry_run: bool = False) -> dict[str, int]:
                             break
                         ai_budget -= 1
                         prop, kind, rng = fields[f]
-                        ans = _json(gemini(client, f"Find the {LABEL.get(f, f)} of the {etype} \"{row['name']}\"."))
-                        time.sleep(4)  # stay inside the free tier's per-minute limit
+                        try:
+                            ans = _json(gemini(client, f"Find the {LABEL.get(f, f)} of the {etype} \"{row['name']}\"."))
+                        except RuntimeError:  # per-minute limit: wait it out once, then give up for today
+                            time.sleep(65)
+                            ans = _json(gemini(client, f"Find the {LABEL.get(f, f)} of the {etype} \"{row['name']}\"."))
+                        time.sleep(8)  # ~7 calls a minute: inside the free tier's limit
                         if not ans or ans.get("value") in (None, ""):
                             continue
                         ans["value"] = _to_unit(f, ans.get("value"), ans.get("unit"))
