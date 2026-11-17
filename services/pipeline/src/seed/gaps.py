@@ -208,7 +208,12 @@ def verify(client: httpx.Client, answer: dict[str, Any]) -> tuple[bool, str]:
     if "vertexaisearch.cloud.google.com" in url:
         # Google's grounding redirect: follow it to the real page first
         try:
-            url = str(client.get(url, timeout=20).url)
+            r = client.get(url, timeout=20)
+            url = str(r.url)
+            if "vertexaisearch.cloud.google.com" in url:  # a page that redirects by meta tag / script
+                m = re.search(r'(?:http-equiv="refresh"[^>]*url=|location(?:\.href)?\s*=\s*["\'])(https?://[^"\'>\s]+)', r.text, re.I)
+                if m:
+                    url = m.group(1)
             answer["source_url"] = url
         except Exception as e:  # noqa: BLE001
             return False, f"source redirect didn't open ({type(e).__name__})"
