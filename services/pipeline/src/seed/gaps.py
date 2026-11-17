@@ -234,8 +234,14 @@ def gemini(client: httpx.Client, prompt: str, search: bool = True) -> str | None
         body["tools"] = [{"google_search": {}}]
     r = client.post(f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
                     headers={"x-goog-api-key": key, "Content-Type": "application/json"}, json=body, timeout=60)
-    if r.status_code == 429:
-        raise RuntimeError("gemini rate limit")
+    if r.status_code >= 400:
+        try:  # Google's own reason (quota, model name…); never includes the key
+            msg = r.json().get("error", {}).get("message", "")[:300]
+        except ValueError:
+            msg = r.text[:300]
+        log.warning("gemini %s (%s): %s", r.status_code, GEMINI_MODEL, msg)
+        if r.status_code == 429:
+            raise RuntimeError("gemini rate limit")
     r.raise_for_status()
     parts = (r.json().get("candidates") or [{}])[0].get("content", {}).get("parts", [])
     return "".join(p.get("text", "") for p in parts) or None
