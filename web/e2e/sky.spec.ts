@@ -38,6 +38,9 @@ test.describe("Your Sky", () => {
     test.skip(info.project.name === "mobile", "track placement is unreliable on the small mobile view");
     await page.goto(`${URL_CHENGALPATTU}&s=25544`);
     await mapReady(page);
+    // H hides the floating panels so the globe (and the track) is unobstructed
+    await page.keyboard.press("h");
+    await expect(page.getByRole("button", { name: /Show all/ })).toBeVisible();
     // the track may lie outside a small (mobile) view: show the whole globe
     await page.evaluate(() => {
       const m = (window as any).__orbicaSkyMap;
@@ -67,7 +70,7 @@ test.describe("Your Sky", () => {
         for (const co of pts) {
           const p = m.project(co);
           const x = r.left + p.x, y = r.top + p.y;
-          if (p.x > 0 && p.y > 0 && p.x < r.width && p.y < r.height && document.elementFromPoint(x, y) === c && !m.queryRenderedFeatures([p.x, p.y], { layers: ["sats-hit", "sel-dot"] }).length) return { x, y };
+          if (p.x > 0 && p.y > 0 && p.x < r.width && p.y < r.height && document.elementFromPoint(x, y) === c && !m.queryRenderedFeatures([p.x, p.y], { layers: ["sats-hit", "sel-dot"] }).length && m.queryRenderedFeatures([p.x, p.y], { layers: ["track-hit-future", "track-hit-past"] }).length) return { x, y };
         }
       }
       throw new Error("no clickable track point");

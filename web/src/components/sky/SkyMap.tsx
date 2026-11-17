@@ -264,8 +264,6 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
           "fog-ground-blend": ["interpolate", ["linear"], ["zoom"], 3, 0.92, 8, 0.6, 12, 0.35],
           "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 6, 1, 10, 0.35],
         },
-        // real relief: open elevation tiles (Mapzen / AWS Terrain Tiles)
-        terrain: { source: "dem", exaggeration: 1.4 },
         sources: {
           night: {
             type: "raster",
@@ -309,6 +307,7 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
             id: "relief",
             type: "hillshade",
             source: "relief",
+            minzoom: 5, // relief only shows close up: skip the cost on the whole globe
             layout: { visibility: basemap === "night" ? "none" : "visible" },
             paint: {
               "hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"], 3, 0.15, 7, 0.35, 11, 0.45],
@@ -325,7 +324,19 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.touchZoomRotate.disableRotation();
 
+    // real 3D relief (open Mapzen / AWS Terrain Tiles) only when close enough
+    // to see it: at globe scale mountains are invisible, the elevation
+    // downloads are wasted and picking thin lines on 3D terrain is unreliable
+    const TERRAIN_FROM = 6;
+    const syncTerrain = () => {
+      const want = map.getZoom() >= TERRAIN_FROM;
+      if (want !== !!map.getTerrain()) map.setTerrain(want ? { source: "dem", exaggeration: 1.4 } : null);
+    };
+    map.on("zoomend", syncTerrain);
+    map.on("moveend", syncTerrain);
+
     map.on("load", () => {
+      syncTerrain();
       const empty = fc([]);
       // 3D coverage fan + the satellite's drop line, drawn in screen space
       // above the map canvas but below the HTML markers
