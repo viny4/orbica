@@ -42,6 +42,8 @@ export default function GlobalSearch() {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Result[]>([]);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
   const [active, setActive] = useState(0);
   const [recent, setRecent] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -81,14 +83,31 @@ export default function GlobalSearch() {
     }
     const id = ++seq.current;
     setBusy(true);
-    const timer = setTimeout(() => {
-      rpcCall<Result[]>("api_search_v2", { p1: t }, 0)
-        .then((r) => id === seq.current && (setResults(r), setActive(0)))
-        .catch(() => id === seq.current && setResults([]))
-        .finally(() => id === seq.current && setBusy(false));
-    }, 180);
+    setFailed(false);
+    let timer: ReturnType<typeof setTimeout>;
+    // A dropped or timed-out request must not read as "nothing matches":
+    // retry once, then say the search failed.
+    const attempt = (n: number) =>
+      rpcCall<Result[]>("api_search_v2", { p1: t }, 0, 5_000)
+        .then((r) => {
+          if (id !== seq.current) return;
+          setResults(r);
+          setActive(0);
+          setBusy(false);
+        })
+        .catch(() => {
+          if (id !== seq.current) return;
+          if (n < 1) {
+            timer = setTimeout(() => attempt(n + 1), 600);
+            return;
+          }
+          setResults([]);
+          setFailed(true);
+          setBusy(false);
+        });
+    timer = setTimeout(() => attempt(0), 180);
     return () => clearTimeout(timer);
-  }, [q]);
+  }, [q, retryKey]);
 
   const ordered = useMemo(() => ORDER.flatMap((k) => results.filter((r) => r.kind === k)), [results]);
 
@@ -188,7 +207,20 @@ export default function GlobalSearch() {
                   </div>
                 </div>
               ) : ordered.length === 0 ? (
-                <p className="p-5 text-sm text-ink-3">{busy ? "Searching…" : `Nothing matches “${q.trim()}”.`}</p>
+                <p className="p-5 text-sm text-ink-3">
+                  {busy ? (
+                    "Searching…"
+                  ) : failed ? (
+                    <>
+                      Search didn&apos;t respond.{" "}
+                      <button type="button" onClick={() => setRetryKey((k) => k + 1)} className="text-accent hover:underline">
+                        Try again
+                      </button>
+                    </>
+                  ) : (
+                    `Nothing matches “${q.trim()}”.`
+                  )}
+                </p>
               ) : (
                 <ul className="p-2">
                   {ordered.map((r, i) => (
