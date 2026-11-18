@@ -19,7 +19,7 @@ import type { Look, Observer, Pass } from "@/lib/sky/types";
 import { offNadirDeg, type Place } from "@/lib/sky/passes";
 import { cloudAt, fmtTime, tleEpoch, type PlaceInfo, type SatMeta } from "./useSkyData";
 import { PassImage, hasPassImage } from "./PassImage";
-import { ScenePhoto, hasScenePhoto } from "./ScenePhoto";
+import { LatestPhotos, ScenePhoto, hasScenePhoto, type PlacePhoto } from "./ScenePhoto";
 import { TimeLapse } from "./TimeLapse";
 
 export type Tab = "now" | "passes" | "sat" | "sky";
@@ -310,7 +310,9 @@ export function PassesTab({
   notableCount,
   onSelect,
   onWatch,
+  observer = null,
 }: {
+  observer?: { lat: number; lng: number; name: string } | null;
   passes: Pass[] | null;
   computing: boolean;
   computingLong: boolean;
@@ -328,6 +330,27 @@ export function PassesTab({
   const [filter, setFilter] = useState<"all" | "visible" | "high">("all");
   const [range, setRange] = useState<1 | 7 | 30>(1);
   const [limit, setLimit] = useState(30);
+  // a photo picked from the gallery: replay its pass once it's calculated
+  const [photoPick, setPhotoPick] = useState<PlacePhoto | null>(null);
+  const [photoMiss, setPhotoMiss] = useState(false);
+  useEffect(() => {
+    if (!photoPick || !passes) return;
+    const hit = passes.find((p) => p.norad === photoPick.norad && Math.abs(p.max.t - photoPick.t) < 30 * 60_000);
+    if (hit) {
+      setPhotoPick(null);
+      onWatch(hit);
+    } else if (pastDays < 30) onPastDays(30);
+    else if (!computingLong) {
+      setPhotoPick(null);
+      setPhotoMiss(true);
+    }
+  }, [photoPick, passes, pastDays, computingLong]); // eslint-disable-line react-hooks/exhaustive-deps
+  const gallery = observer && (
+    <>
+      <LatestPhotos lat={observer.lat} lng={observer.lng} place={observer.name} tz={tz} busy={!!photoPick} onPick={(p) => { setPhotoMiss(false); setPhotoPick(p); }} />
+      {photoMiss && <p className="-mt-2 mb-4 text-xs text-ink-3">Couldn&apos;t match that photo to a calculated pass. Try another.</p>}
+    </>
+  );
   if (!passes) return <p className="text-sm text-ink-3">{computing ? "Predicting rise, peak and set for every pass…" : "Loading…"}</p>;
   const DAYMS = 86_400_000;
   const keep = (p: Pass) => p.max.elevation >= 10 && (filter === "all" || (filter === "visible" ? p.visibility === "visible" : p.max.elevation >= 60));
@@ -378,6 +401,7 @@ export function PassesTab({
   ];
   return (
     <div>
+      {gallery}
       <div className="mb-4 grid grid-cols-2 gap-px border border-line bg-line">
         {highlights.map(([k, p]) => (
           <button key={k} type="button" disabled={!p} onClick={() => p && onSelect(p)} className="bg-void/80 p-2.5 text-left transition-colors hover:bg-surface disabled:cursor-default disabled:hover:bg-void/80">

@@ -1247,7 +1247,7 @@ export default function GlobalTracker() {
             </Suspense>
             <FlyTo goal={flyGoal} enabled={viewMode === "orbit" && !follow} />
             <Follow pos={telemetry} active={follow && viewMode === "orbit"} onStop={stopFollow} />
-            <GlobeControls focus={focusRef} minDistance={2.5} maxDistance={20} autoRotate={trackedSats.length === 0 && viewMode === "orbit"} autoRotateSpeed={0.18} enabled={viewMode === "orbit"} />
+            <GlobeControls focus={focusRef} minDistance={2.003} maxDistance={20} autoRotate={trackedSats.length === 0 && viewMode === "orbit"} autoRotateSpeed={0.18} enabled={viewMode === "orbit"} />
           </Canvas>
           </WebGLGuard>
         )}

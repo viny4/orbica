@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, useEffect } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { EARTH_R, EARTH_ROTATION_Y } from "./geo";
+import { EarthTiles } from "./EarthTiles";
 
 // Textured, slowly-rotating Earth. Textures live in /public/textures.
 const AtmosphereShader = {
@@ -58,6 +59,7 @@ const CloudShader = {
     uniform sampler2D uCloudMap;
     uniform float uTime;
     uniform vec3 uSunDir;
+    uniform float uFade;
     void main() {
       // Animate clouds slowly
       vec2 uv = vUv + vec2(uTime * 0.00008, 0.0);
@@ -69,13 +71,14 @@ const CloudShader = {
       float sunDot = dot(normalize(vWorldNormal), normalize(uSunDir));
       float lit = smoothstep(-0.12, 0.35, sunDot);
       vec3 col = mix(vec3(0.62, 0.68, 0.78), vec3(1.0), smoothstep(0.0, 0.5, sunDot));
-      gl_FragColor = vec4(col, alpha * 0.72 * lit);
+      gl_FragColor = vec4(col, alpha * 0.72 * lit * uFade);
     }
   `,
   uniforms: {
     uCloudMap: { value: null as THREE.Texture | null },
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3() },
+    uFade: { value: 1 },
   },
   transparent: true,
   depthWrite: false,
@@ -192,6 +195,8 @@ interface EarthProps {
   showNightLights?: boolean;
   showAtmosphere?: boolean;
   sunDirection?: THREE.Vector3;
+  /** Stream sharp satellite tiles when zoomed in (default on). */
+  detailTiles?: boolean;
 }
 
 export function Earth({ 
@@ -199,10 +204,11 @@ export function Earth({
   showClouds = true,
   showNightLights = true,
   showAtmosphere = true,
-  sunDirection = new THREE.Vector3(1, 0, 0)
+  sunDirection = new THREE.Vector3(1, 0, 0),
+  detailTiles = true,
 }: EarthProps) {
   const ref = useRef<THREE.Group>(null);
-  const { clock } = useThree();
+  const { clock, camera } = useThree();
   const [textures, setTextures] = useState<EarthTextures>(() => earthTextureCache ?? {
     day: null, normal: null, specular: null, night: null, clouds: null,
   });
@@ -222,6 +228,8 @@ export function Earth({
     AtmosphereShader.uniforms.uSunDir.value.copy(sunDirection).normalize();
     CloudShader.uniforms.uTime.value = clock.getElapsedTime();
     CloudShader.uniforms.uSunDir.value.copy(sunDirection).normalize();
+    // Clouds are a blurry 4K layer: fade them out as you zoom down to the sharp tiles.
+    CloudShader.uniforms.uFade.value = THREE.MathUtils.smoothstep(camera.position.length() - EARTH_R, 0.08, 0.35);
     NightLightsShader.uniforms.uSunDir.value.copy(sunDirection).normalize();
   });
 
@@ -238,7 +246,7 @@ export function Earth({
       {/* Main Earth surface with day texture */}
       {day && (
         <mesh>
-          <sphereGeometry args={[EARTH_R, 64, 64]} />
+          <sphereGeometry args={[EARTH_R, 128, 128]} />
           <meshPhongMaterial
             map={day}
             normalMap={normal}
@@ -249,10 +257,13 @@ export function Earth({
         </mesh>
       )}
 
+      {/* Sharp streamed imagery when zoomed in */}
+      {detailTiles && <EarthTiles earthRef={ref} />}
+
       {/* Night lights on dark side */}
       {showNightLights && night && (
         <mesh scale={1.001}>
-          <sphereGeometry args={[EARTH_R, 64, 64]} />
+          <sphereGeometry args={[EARTH_R, 128, 128]} />
           <shaderMaterial
             vertexShader={NightLightsShader.vertexShader}
             fragmentShader={NightLightsShader.fragmentShader}

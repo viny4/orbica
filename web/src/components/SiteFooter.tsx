@@ -128,7 +128,11 @@ export default function SiteFooter() {
             <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-ink-2 hover:underline">
               CC BY 4.0
             </a>
-            ). Images remain the property of their credited owners.
+). Close-zoom imagery:{" "}
+            <a href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-ink-2 hover:underline">
+              Esri, Maxar, Earthstar Geographics
+            </a>
+            . Images remain the property of their credited owners.
           </p>
           <p className="shrink-0 font-mono uppercase tracking-[0.2em]">© {new Date().getFullYear()} Orbica</p>
         </div>

@@ -1116,7 +1116,7 @@ export default function YourSky() {
             />
           )}
           {tab === "passes" && (
-            <PassesTab passes={passes} computing={computing} computingLong={computingLong} pastDays={pastDays} onPastDays={setPastDays} simTime={simTime} tz={tz} info={info} nameOf={nameOf} selectedPassId={passId} notableCount={data?.notable.length ?? 0} onSelect={(p) => selectPass(p)} onWatch={(p) => selectPass(p, true)} />
+            <PassesTab observer={observer} passes={passes} computing={computing} computingLong={computingLong} pastDays={pastDays} onPastDays={setPastDays} simTime={simTime} tz={tz} info={info} nameOf={nameOf} selectedPassId={passId} notableCount={data?.notable.length ?? 0} onSelect={(p) => selectPass(p)} onWatch={(p) => selectPass(p, true)} />
           )}
           {tab === "sat" && (
             <SatelliteTab

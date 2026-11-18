@@ -66,6 +66,7 @@ export function GlobeControls({
   const targetDist = useRef<number | null>(null);
   const lastInput = useRef(0);
   const pitch = useRef(0); // current tilt, eased toward its target each frame
+  const baseNear = useRef<number | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
@@ -89,9 +90,12 @@ export function GlobeControls({
       touched();
       // Zoom: pinch sends small deltas, swipes and wheels larger ones; clamp
       // each event so a fast flick can't jump the whole range at once.
+      // Scale the height above the ground, not the distance to the centre, so
+      // each step feels the same from orbit down to a few km up.
       const base = targetDist.current ?? camera.position.length();
       const step = THREE.MathUtils.clamp(dy, -80, 80) * (pinch ? 0.012 : 0.0028);
-      targetDist.current = THREE.MathUtils.clamp(base * Math.exp(step), minDistance, maxDistance);
+      const alt = Math.max(base - EARTH_R, 1e-4) * Math.exp(step);
+      targetDist.current = THREE.MathUtils.clamp(EARTH_R + alt, minDistance, maxDistance);
     };
     el.addEventListener("wheel", onWheel, { passive: false, capture: true });
     el.addEventListener("pointerdown", touched);
@@ -107,7 +111,18 @@ export function GlobeControls({
     const dist = camera.position.length();
 
     // Slower when close, faster when far: the drag feels the same at any zoom.
-    c.rotateSpeed = THREE.MathUtils.clamp(0.22 + 0.11 * (dist - 2.5), 0.16, 0.85);
+    c.rotateSpeed = THREE.MathUtils.clamp(0.36 * (dist - EARTH_R), 0.0015, 0.85);
+
+    // Near the ground the default near plane (0.1 = ~320 km) would slice the
+    // surface away; pull it in with the altitude.
+    if (camera instanceof THREE.PerspectiveCamera) {
+      if (baseNear.current == null) baseNear.current = camera.near;
+      const near = THREE.MathUtils.clamp((dist - EARTH_R) * 0.25, 0.0005, baseNear.current);
+      if (Math.abs(near - camera.near) > camera.near * 0.05) {
+        camera.near = near;
+        camera.updateProjectionMatrix();
+      }
+    }
 
     // Smooth zoom toward the target distance.
     if (targetDist.current != null) {

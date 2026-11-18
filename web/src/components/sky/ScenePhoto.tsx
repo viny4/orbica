@@ -160,3 +160,121 @@ export function ScenePhoto({ norad, t, lat, lng, place }: { norad: number; t: nu
     </figure>
   );
 }
+
+// ── The latest real photos of a place ───────────────────────────────────────
+// Photos only exist for past passes of the imaging satellites above, and each
+// one comes round only every few days, so a plain pass list rarely lands on
+// one. This searches the archive directly for the most recent shots of the
+// place; picking one jumps to that pass and replays it, photo and all.
+
+export interface PlacePhoto {
+  norad: number;
+  id: string;
+  t: number;
+  cloud: number | null;
+}
+
+const PHOTO_DAYS = 30; // matches the longest pass history the page calculates
+const photosCache = new Map<string, Promise<PlacePhoto[]>>();
+
+export function latestPhotos(lat: number, lng: number): Promise<PlacePhoto[]> {
+  const key = `${lat.toFixed(3)}|${lng.toFixed(3)}|${Math.floor(Date.now() / 3_600_000)}`;
+  const hit = photosCache.get(key);
+  if (hit) return hit;
+  const byPlatform = new Map(Object.entries(MISSIONS).map(([n, m]) => [m.platform.toLowerCase(), Number(n)]));
+  const d = 0.0005;
+  const p = fetch(STAC, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      collections: ["sentinel-2-l2a", "landsat-c2-l2"],
+      bbox: [lng - d, lat - d, lng + d, lat + d],
+      datetime: `${new Date(Date.now() - PHOTO_DAYS * 86_400_000).toISOString()}/${new Date().toISOString()}`,
+      limit: 40,
+      sortby: [{ field: "datetime", direction: "desc" }],
+      query: { "eo:cloud_cover": { lt: 80 } },
+    }),
+  })
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((j: { features?: { id: string; properties: Record<string, unknown> }[] }) => {
+      const out: PlacePhoto[] = [];
+      for (const f of j.features ?? []) {
+        const norad = byPlatform.get(String(f.properties.platform ?? "").toLowerCase());
+        if (!norad) continue;
+        const t = Date.parse(String(f.properties.datetime));
+        // Landsat cuts one pass into overlapping scenes: keep one per pass
+        if (out.some((o) => o.norad === norad && Math.abs(o.t - t) < 10 * 60_000)) continue;
+        const cloud = f.properties["eo:cloud_cover"];
+        out.push({ norad, id: f.id, t, cloud: typeof cloud === "number" ? cloud : null });
+      }
+      return out;
+    });
+  p.catch(() => photosCache.delete(key));
+  photosCache.set(key, p);
+  return p;
+}
+
+export function LatestPhotos({ lat, lng, place, tz, busy, onPick }: { lat: number; lng: number; place: string; tz: string; busy: boolean; onPick: (p: PlacePhoto) => void }) {
+  const [photos, setPhotos] = useState<PlacePhoto[] | null | "error">(null);
+  useEffect(() => {
+    let gone = false;
+    setPhotos(null);
+    latestPhotos(lat, lng)
+      .then((p) => !gone && setPhotos(p))
+      .catch(() => !gone && setPhotos("error"));
+    return () => {
+      gone = true;
+    };
+  }, [lat, lng]);
+
+  return (
+    <section className="mb-4">
+      <p className="mb-2 flex items-baseline justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-ink-3">
+        <span>Real photos of {place} · last {PHOTO_DAYS} days</span>
+        {busy && <span className="animate-pulse text-ink-4">finding pass…</span>}
+      </p>
+      {photos === null ? (
+        <div className="grid grid-cols-3 gap-1.5">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="aspect-square animate-pulse border border-line bg-surface/40" />
+          ))}
+        </div>
+      ) : photos === "error" ? (
+        <p className="border border-line px-3 py-2 text-xs text-ink-3">The image archive didn&apos;t answer. Try again in a moment.</p>
+      ) : photos.length === 0 ? (
+        <p className="border border-line px-3 py-2 text-xs text-ink-3">No clear-enough Sentinel-2 or Landsat photo of {place} in the last {PHOTO_DAYS} days.</p>
+      ) : (
+        <ul className="grid grid-cols-3 gap-1.5">
+          {photos.slice(0, 6).map((p) => (
+            <PhotoThumb key={p.id} p={p} lat={lat} lng={lng} tz={tz} onPick={() => onPick(p)} />
+          ))}
+        </ul>
+      )}
+      <p className="mt-1.5 text-[10px] leading-relaxed text-ink-4">Tap a photo to replay that pass and watch the camera scan {place}. Cloud % is for the whole scene, so a cloudy scene can still be clear over you.</p>
+    </section>
+  );
+}
+
+function PhotoThumb({ p, lat, lng, tz, onPick }: { p: PlacePhoto; lat: number; lng: number; tz: string; onPick: () => void }) {
+  const m = MISSIONS[p.norad];
+  const [loaded, setLoaded] = useState(false);
+  const when = new Date(p.t).toLocaleDateString("en-GB", { timeZone: tz, day: "numeric", month: "short" });
+  return (
+    <li>
+      <button type="button" onClick={onPick} className="group relative block aspect-square w-full overflow-hidden border border-line bg-surface text-left hover:border-accent" title={`Replay ${m.platform} on ${when}`}>
+        {!loaded && <span className="absolute inset-0 animate-pulse bg-surface" />}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={viaCache(renderUrl(m, p.id, lat, lng, 240))} alt={`${m.platform} photo, ${when}`} loading="lazy" onLoad={() => setLoaded(true)} className={`h-full w-full object-cover transition duration-500 group-hover:scale-105 ${loaded ? "opacity-100" : "opacity-0"}`} />
+        <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-void/90 to-transparent px-1.5 pb-1 pt-4 font-mono text-[8px] uppercase leading-tight tracking-[0.1em] text-ink">
+          {m.platform.replace("landsat-", "Landsat ")}
+          <br />
+          <span className="text-ink-3">
+            {when}
+            {p.cloud != null ? ` · ${Math.round(p.cloud)}% cl` : ""}
+          </span>
+        </span>
+        <span className="absolute right-1 top-1 bg-void/80 px-1 font-mono text-[8px] text-accent opacity-0 transition-opacity group-hover:opacity-100">▶</span>
+      </button>
+    </li>
+  );
+}

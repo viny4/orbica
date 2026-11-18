@@ -211,7 +211,7 @@ export default function OrbitViewer3D({
             <SatelliteMarker name={name} line1={line1} line2={line2} onPos={setPos} worldPos={satWorld} interactive={details} locked={locked} onLock={lock} model={details && /^ISS\b/.test(name) ? "iss" : undefined} />
           </Suspense>
           <CameraFly active={details && (fill || locked)} distance={locked ? 4.4 : 6} target={satWorld} />
-          <GlobeControls focus={locked ? satFocus : undefined} minDistance={2.35} maxDistance={14} autoRotate={!locked} autoRotateSpeed={0.3} />
+          <GlobeControls focus={locked ? satFocus : undefined} minDistance={2.003} maxDistance={14} autoRotate={!locked} autoRotateSpeed={0.3} />
         </Canvas>
       ) : (
         <div className="absolute inset-0 grid place-items-center text-ink-4 text-xs tracking-[0.2em] uppercase">

@@ -135,8 +135,8 @@ const FOOTPRINT_KM = 1800;
 
 const R = 6371;
 const RAD = Math.PI / 180;
-const ATTR_S2 =
-  '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by <a href="https://eox.at" target="_blank" rel="noopener">EOX</a> (contains modified Copernicus Sentinel data 2016), CC BY 4.0';
+const ATTR_IMAGERY =
+  'Imagery © <a href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9" target="_blank" rel="noopener">Esri, Maxar, Earthstar Geographics</a>';
 const ATTR_NASA = 'Imagery: <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a> (Black Marble / VIIRS)';
 const ATTR_LABELS = 'Labels © <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>';
 
@@ -246,7 +246,7 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
       // start from space: the camera flies down to the place once the map is ready
       zoom: 1.2,
       minZoom: 0.8,
-      maxZoom: 17,
+      maxZoom: 18,
       attributionControl: false,
       // steep enough to look along the curve of the Earth to the horizon
       maxPitch: 85,
@@ -283,11 +283,12 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
           },
           imagery: {
             type: "raster",
-            // the 2016 mosaic: CC BY 4.0 (EOX's 2018+ mosaics are non-commercial only)
-            tiles: ["https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"],
+            // Esri World Imagery: sub-metre photos in towns, so close zoom stays
+            // sharp (the old Sentinel-2 mosaic is 10 m/px and smeared past zoom 13)
+            tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
             tileSize: 256,
-            maxzoom: 15,
-            attribution: ATTR_S2,
+            maxzoom: 19,
+            attribution: ATTR_IMAGERY,
           },
           dem: { type: "raster-dem", tiles: [DEM_TILES], encoding: "terrarium", tileSize: 256, maxzoom: 13, attribution: ATTR_DEM },
           // hillshade reads its own copy of the elevation (MapLibre's advice)
@@ -302,8 +303,36 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
         },
         layers: [
           { id: "bg", type: "background", paint: { "background-color": "#05080d" } },
-          { id: "night", type: "raster", source: "night", layout: { visibility: basemap === "night" ? "visible" : "none" }, paint: { "raster-brightness-min": 0.02, "raster-contrast": 0.15, "raster-saturation": -0.1 } },
-          { id: "imagery", type: "raster", source: "imagery", layout: { visibility: basemap === "day" ? "visible" : "none" }, paint: { "raster-brightness-max": 0.82, "raster-saturation": -0.15, "raster-contrast": 0.05 } },
+          // Night lights only exist at ~500 m/px (NASA Black Marble, zoom 8), so
+          // up close they smear. Under them, fade in the sharp day photos dimmed
+          // to a moonlit grey, and let the lights thin out a little so streets
+          // and fields show through around the glow.
+          {
+            id: "night-ground",
+            type: "raster",
+            source: "imagery",
+            minzoom: 7,
+            layout: { visibility: basemap === "night" ? "visible" : "none" },
+            paint: {
+              "raster-brightness-max": 0.3,
+              "raster-saturation": -0.6,
+              "raster-hue-rotate": 200,
+              "raster-opacity": ["interpolate", ["linear"], ["zoom"], 7, 0, 9, 1],
+            },
+          },
+          {
+            id: "night",
+            type: "raster",
+            source: "night",
+            layout: { visibility: basemap === "night" ? "visible" : "none" },
+            paint: {
+              "raster-brightness-min": 0.02,
+              "raster-contrast": 0.15,
+              "raster-saturation": -0.1,
+              "raster-opacity": ["interpolate", ["linear"], ["zoom"], 7, 1, 12, 0.55],
+            },
+          },
+          { id: "imagery", type: "raster", source: "imagery", layout: { visibility: basemap === "day" ? "visible" : "none" }, paint: { "raster-brightness-max": 0.95, "raster-contrast": 0.05 } },
           { id: "date", type: "raster", source: "date", layout: { visibility: basemap === "date" ? "visible" : "none" }, paint: { "raster-brightness-max": 0.9 } },
           {
             id: "relief",
@@ -584,6 +613,7 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
     const map = mapRef.current;
     if (!map || !ready) return;
     for (const id of ["night", "imagery", "date"] as const) map.setLayoutProperty(id, "visibility", (id === "imagery" ? "day" : id) === basemap ? "visible" : "none");
+    map.setLayoutProperty("night-ground", "visibility", basemap === "night" ? "visible" : "none");
     map.setPaintProperty("labels", "raster-opacity", basemap === "night" ? 0.55 : 0.9);
   }, [basemap, ready]);
 
