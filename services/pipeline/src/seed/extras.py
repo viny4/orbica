@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 
+from src.clients.http_retry import UpstreamUnavailable, http_retry, is_transient
 from src.clients.ll2 import LL2Client
 from src.config import settings
 from src.db.pool import cursor
@@ -127,10 +128,23 @@ def sync_ll2_extras() -> tuple[int, int, dict]:
     return 0, n, {"astronauts": len(people), "in_space": in_space, "stations": len(stations), "dockings": len(docks), "programs": len(programs)}
 
 
-def sync_transmitters() -> tuple[int, int, dict]:
+@http_retry(attempts=3, cap=20)
+def _fetch_transmitters() -> list[dict[str, Any]]:
     r = httpx.get("https://db.satnogs.org/api/transmitters/", params={"format": "json"}, headers=UA, timeout=90)
     r.raise_for_status()
-    rows = [x for x in (transmitter_row(t) for t in r.json()) if x]
+    return r.json()
+
+
+def sync_transmitters() -> tuple[int, int, dict]:
+    # SatNOGS DB is a volunteer-run service and has outages (502 on
+    # 2026-11-19). Transmitter lists barely change, so an outage is a skip.
+    try:
+        data = _fetch_transmitters()
+    except Exception as exc:
+        if is_transient(exc):
+            raise UpstreamUnavailable(f"SatNOGS unreachable ({exc.__class__.__name__}: {str(exc)[:80]})") from exc
+        raise
+    rows = [x for x in (transmitter_row(t) for t in data) if x]
     return 0, _upsert("satellite_transmitters", "uuid", rows), {"transmitters": len(rows)}
 
 

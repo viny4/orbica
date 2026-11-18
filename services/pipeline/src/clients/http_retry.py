@@ -67,3 +67,9 @@ def http_retry(attempts: int = 5, base: float = 2.0, cap: float = 60.0):
         stop=stop_after_attempt(attempts),
         reraise=True,
     )
+
+
+class UpstreamUnavailable(Exception):
+    """A third-party source was down (5xx/429/network) even after retries.
+    The sync records the step as "skipped", not "failure": nothing is wrong
+    on our side and the next run catches up."""

@@ -109,7 +109,7 @@ def _run_refresh(monkeypatch, failures: dict[str, Exception]):
     from src.db import pool
     from src.seed import (
         articles, enrich_derived, enrich_rocket_specs, enrich_satellites, enrich_spacetrack,
-        enrich_wikidata_images, historical_seed, link_launches, satellites_seed,
+        enrich_wikidata_images, extras, historical_seed, images, link_launches, satellites_seed,
     )
     from src.sync import refresh
 
@@ -130,6 +130,9 @@ def _run_refresh(monkeypatch, failures: dict[str, Exception]):
         (historical_seed, "derive_pad_operators"), (enrich_rocket_specs, "enrich"),
         (enrich_spacetrack, "enrich"), (enrich_wikidata_images, "enrich"),
         (articles, "ingest"), (pool, "refresh_year_summary"),
+        # steps added later; unstubbed they hit the network and the database
+        (satellites_seed, "fill_missing_slugs"), (extras, "sync_ll2_extras"), (extras, "sync_transmitters"),
+        (extras, "sync_kp_forecast"), (extras, "snapshot_notable_tles"), (images, "run"),
     ]:
         monkeypatch.setattr(mod, fn, lambda *a, **k: 0)
     refresh.main()
@@ -167,3 +170,31 @@ def test_omm_renders_six_digit_norad_as_alpha5():
     assert (tle.name, tle.norad_id) == ("STRIX-12", 100829)
     assert tle.line1.startswith("1 A0829U") and tle.line2.startswith("2 A0829 ")
     assert Satrec.twoline2rv(tle.line1, tle.line2).satnum == 100829
+
+
+def test_upstream_outage_is_logged_as_skipped(monkeypatch):
+    from src.clients.http_retry import UpstreamUnavailable
+    from src.sync import refresh
+
+    logged = []
+    monkeypatch.setattr(refresh, "log_sync", lambda job, status, *a, **k: logged.append((job, status)))
+
+    def down():
+        raise UpstreamUnavailable("SatNOGS unreachable (HTTPStatusError: 502)")
+
+    assert refresh._step("transmitters", down) is True
+    assert logged == [("transmitters", "skipped")]
+
+
+def test_satnogs_502_becomes_upstream_unavailable(monkeypatch):
+    import pytest
+    from src.clients.http_retry import UpstreamUnavailable
+    from src.seed import extras
+
+    def fetch():
+        req = httpx.Request("GET", "https://db.satnogs.org/api/transmitters/")
+        raise httpx.HTTPStatusError("502", request=req, response=httpx.Response(502, request=req))
+
+    monkeypatch.setattr(extras, "_fetch_transmitters", fetch)
+    with pytest.raises(UpstreamUnavailable):
+        extras.sync_transmitters()

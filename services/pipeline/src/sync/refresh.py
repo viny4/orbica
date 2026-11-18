@@ -15,6 +15,8 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 
+from src.clients.http_retry import UpstreamUnavailable
+
 # Recurring sync only needs recent + upcoming launches, not all of 1957→now.
 # A 45-day lookback catches new launches and slipped schedules in a few pages,
 # staying well under LL2's rate limit.
@@ -94,6 +96,11 @@ def _step(name: str, fn, *args) -> bool:
         
         log.info("OK   %-18s %.1fs", name, duration)
         log_sync(name, "success", added, updated, details)
+        return True
+    except UpstreamUnavailable as exc:
+        # a third-party outage, not our failure: record it quietly
+        log.warning("SKIP %-18s %s", name, exc)
+        log_sync(name, "skipped", 0, 0, {"reason": str(exc), "duration_seconds": round(time.perf_counter() - t, 2)})
         return True
     except Exception as exc:
         duration = time.perf_counter() - t
