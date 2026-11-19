@@ -212,6 +212,19 @@ def find_image_gemini(client: httpx.Client, name: str, family: str | None) -> di
     }
 
 
+def _mark_searched(rocket_id: Any) -> None:
+    from src.db.pool import cursor
+
+    with cursor() as cur:
+        cur.execute(
+            """INSERT INTO field_provenance (entity_type, entity_id, field, value, method, source)
+               VALUES ('rocket', %s, 'image_url', '', 'checked-none-gemini', 'no source')
+               ON CONFLICT (entity_type, entity_id, field) DO UPDATE SET method = EXCLUDED.method, filled_at = now()
+               WHERE field_provenance.method LIKE 'checked-none%%'""",
+            (rocket_id,),
+        )
+
+
 def run(limit: int = 200, dry_run: bool = False, ai: bool = False) -> tuple[int, int]:
     """ai=True (manual runs, needs GEMINI_API_KEY): rockets Wikipedia can't
     illustrate get a Gemini web search, and unflown rockets are included too."""
@@ -225,6 +238,10 @@ def run(limit: int = 200, dry_run: bool = False, ai: bool = False) -> tuple[int,
             """SELECT 'rocket' AS t, r.id, r.name, f.name AS family
                  FROM rocket_vehicles r LEFT JOIN rocket_families f ON f.id = r.family_id
                 WHERE r.image_url IS NULL AND (coalesce(r.total_launches, 0) > 0 OR %(ai)s)
+                  -- AI runs skip rockets Gemini already searched in the last 30 days
+                  AND NOT (%(ai)s AND EXISTS (SELECT 1 FROM field_provenance p WHERE p.entity_type = 'rocket'
+                       AND p.entity_id = r.id AND p.field = 'image_url' AND p.method = 'checked-none-gemini'
+                       AND p.filled_at > now() - interval '30 days'))
                UNION ALL
                SELECT 'agency', id, name, NULL FROM agencies WHERE logo_url IS NULL AND id IN (SELECT agency_id FROM launch_events)
                LIMIT %(limit)s""",
@@ -237,11 +254,19 @@ def run(limit: int = 200, dry_run: bool = False, ai: bool = False) -> tuple[int,
             try:
                 img = find_image(client, row["t"], row["name"])
                 if not img and ai and row["t"] == "rocket":
+                    time.sleep(7)  # free tier: ~10 requests a minute
                     img = find_image_gemini(client, row["name"], row["family"])
+                    if not img and not dry_run:
+                        _mark_searched(row["id"])
+            except RuntimeError as e:  # Gemini quota used up: finish without it
+                log.warning("%s: Gemini stopped (%s); continuing with Wikipedia only", row["name"], e)
+                ai = False
+                continue
             except Exception as e:  # noqa: BLE001 - one bad lookup doesn't stop the run
                 log.warning("%s %s: lookup failed (%s)", row["t"], row["name"], type(e).__name__)
+                time.sleep(5)  # usually Wikipedia rate limiting: back off
                 continue
-            time.sleep(0.3)  # be gentle with Wikipedia
+            time.sleep(0.5)  # be gentle with Wikipedia
             if not img:
                 log.info("%s %s: no reliable image", row["t"], row["name"])
                 continue

@@ -2,7 +2,7 @@ name: Data Gaps
 
 # Daily 04:00 UTC: fill empty fields from Wikidata, then (with GEMINI_API_KEY)
 # from sources Gemini finds and our code verifies, and draft missing
-# descriptions for review. Mondays also send the weekly gap report.
+# descriptions for review, and search for missing rocket photos. Mondays also send the weekly gap report.
 # Manual run: choose an action; approve / reject take draft ids ("12,13").
 # (services/pipeline/src/seed/gaps.py)
 on:
@@ -50,6 +50,7 @@ jobs:
         run: |
           python -m src.seed.gaps fill --limit 40
           python -m src.seed.gaps drafts --limit 10
+          python -m src.seed.images --ai --limit 40
       - name: Weekly report (Mondays)
         if: ${{ github.event_name == 'schedule' && github.event.schedule == '0 4 * * *' }}
         run: |
