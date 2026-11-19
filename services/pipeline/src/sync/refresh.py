@@ -16,6 +16,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from src.clients.http_retry import UpstreamUnavailable
+from src.db.pool import writing_as
 
 # Recurring sync only needs recent + upcoming launches, not all of 1957→now.
 # A 45-day lookback catches new launches and slipped schedules in a few pages,
@@ -70,6 +71,24 @@ def log_sync(job_name: str, status: str, records_added: int = 0, records_updated
         log.error("Failed to write sync log for %s: %s", job_name, exc)
 
 
+# Upstream source per step, stamped on every row the step writes
+# (updated_source / updated_source_url, see data/schemas/40_update_audit.sql).
+# Steps not listed derive data inside Orbica.
+_STEP_SOURCE = {
+    "launches": "Launch Library 2",
+    "ll2-extras": "Launch Library 2",
+    "space-track": "Space-Track",
+    "satcat-fill": "CelesTrak SATCAT",
+    "transmitters": "SatNOGS",
+    "tle-history": "CelesTrak",
+    "wikidata-images": "Wikidata",
+}
+
+
+def _source_for(step: str) -> str:
+    return "CelesTrak" if step.startswith("tle-") and step not in _STEP_SOURCE else _STEP_SOURCE.get(step, "")
+
+
 def _step(name: str, fn, *args) -> bool:
     """Run one step, timing it and swallowing exceptions so the job continues."""
     t = time.perf_counter()
@@ -77,7 +96,8 @@ def _step(name: str, fn, *args) -> bool:
     updated = 0
     details = {}
     try:
-        res = fn(*args)
+        with writing_as(name, _source_for(name)):
+            res = fn(*args)
         if isinstance(res, tuple) and len(res) >= 2:
             added = res[0]
             updated = res[1]

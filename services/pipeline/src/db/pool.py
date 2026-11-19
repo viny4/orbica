@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import atexit
 import logging
+import os
+import weakref
 from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Iterable
 
 from psycopg.rows import dict_row
@@ -26,9 +29,56 @@ def pool() -> ConnectionPool:
     return _pool
 
 
+# ── Update audit (data/schemas/40_update_audit.sql) ──────────────────────────
+# A DB trigger stamps updated_by / updated_source / updated_source_url /
+# updated_run_url on every write, reading these per-connection settings.
+_run_url = (
+    f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+    if all(k in os.environ for k in ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"))
+    else ""
+)
+_stamp: ContextVar[tuple[str, str]] = ContextVar("stamp", default=("", ""))
+_applied: "weakref.WeakKeyDictionary[Any, tuple[str, str, str]]" = weakref.WeakKeyDictionary()
+
+
+@contextmanager
+def writing_as(step: str, source: str = ""):
+    """Label every write inside this block: updated_by = "sync:<step>",
+    updated_source = `source` (e.g. "Launch Library 2"; "" = derived by Orbica)."""
+    token = _stamp.set((f"sync:{step}", source))
+    try:
+        yield
+    finally:
+        _stamp.reset(token)
+
+
+def _apply_stamp(conn, force: bool = False) -> None:
+    want = (*_stamp.get(), _run_url)
+    if not force and _applied.get(conn) == want:
+        return
+    conn.execute(
+        "SELECT set_config('orbica.updated_by', %s, false), set_config('orbica.source', %s, false),"
+        " set_config('orbica.run_url', %s, false)",
+        list(want),
+    )
+    _applied[conn] = want
+
+
+@contextmanager
+def connection():
+    """Pool checkout with the current write label applied."""
+    with pool().connection() as conn:
+        try:
+            _apply_stamp(conn)
+            yield conn
+        except BaseException:
+            _applied.pop(conn, None)  # a rollback undoes set_config
+            raise
+
+
 @contextmanager
 def cursor():
-    with pool().connection() as conn:
+    with connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             yield cur
 
@@ -71,6 +121,7 @@ def upsert(table: str, row: dict[str, Any], conflict: str, update_cols: Iterable
         except Exception:
             # Tables without an id (e.g. tle_snapshots) won't RETURN id.
             cur.connection.rollback()
+            _apply_stamp(cur.connection, force=True)
             if return_inserted:
                 sql_noret = (
                     f"INSERT INTO {table} ({col_list}) VALUES ({placeholders}) "
@@ -153,7 +204,7 @@ def upsert_many(
     sql += " RETURNING id, (xmax = 0) AS inserted"
 
     out: list[tuple[str | None, str]] = []
-    with pool().connection() as conn:
+    with connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             cur.executemany(sql, [[r.get(c) for c in cols] for r in rows], returning=True)
             while True:
