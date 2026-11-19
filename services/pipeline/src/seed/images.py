@@ -131,16 +131,104 @@ def find_image(client: httpx.Client, entity: str, name: str) -> dict[str, Any] |
     return None
 
 
-def run(limit: int = 200, dry_run: bool = False) -> tuple[int, int]:
+# ── Gemini fallback (rockets) ────────────────────────────────────────────────
+# When Wikipedia has no usable lead photo, Gemini searches the web for a
+# freely licensed photo of the exact rocket on Wikimedia Commons. Its answer
+# is only a lead: our code re-checks the file on Commons itself (exists, is a
+# photo, has a licence, and its title/description/categories name this exact
+# rocket) before anything is saved.
+GEMINI_ROLE = (
+    "You are a careful image researcher for Orbica, a public space reference site. "
+    "Use Google Search to find a real PHOTOGRAPH of one specific rocket (on the pad, launching, or on display) "
+    "that is hosted on Wikimedia Commons, so it is freely licensed. Not a diagram, logo, render, model or a "
+    "different variant of the rocket family. If you cannot find one for this exact rocket, answer with file null. "
+    'Reply with only a JSON object: {"file": "File:<exact Commons file name>"|null, "why": string}.'
+)
+
+
+def _commons_file(client: httpx.Client, title: str) -> dict[str, Any] | None:
+    r = client.get(COMMONS, params={"action": "query", "format": "json", "prop": "imageinfo|categories",
+                                    "iiprop": "url|mime|size|extmetadata", "iiurlwidth": 640, "cllimit": 50, "titles": title})
+    page = next(iter(r.json().get("query", {}).get("pages", {}).values()), {})
+    info = (page.get("imageinfo") or [None])[0]
+    if not info:
+        return None
+    md = info.get("extmetadata") or {}
+    strip = lambda v: re.sub(r"<[^>]+>", " ", v or "").strip()  # noqa: E731
+    return {
+        "title": page.get("title", title),
+        "url": info.get("url"),
+        "thumb_url": info.get("thumburl"),
+        "page_url": info.get("descriptionurl"),
+        "mime": info.get("mime", ""),
+        "width": info.get("width"),
+        "height": info.get("height"),
+        "credit": strip((md.get("Artist") or {}).get("value"))[:160] or None,
+        "license": strip((md.get("LicenseShortName") or {}).get("value"))[:160] or None,
+        "text": " ".join([page.get("title", ""), strip((md.get("ImageDescription") or {}).get("value")),
+                          strip((md.get("ObjectName") or {}).get("value")),
+                          " ".join(c["title"] for c in page.get("categories", []))]),
+    }
+
+
+def commons_ok(name: str, f: dict[str, Any]) -> tuple[bool, str]:
+    """Is this Commons file a licensed photo of exactly this rocket?"""
+    if f["mime"] not in ("image/jpeg", "image/png", "image/webp"):
+        return False, f"not a photo ({f['mime']})"
+    if not f["license"]:
+        return False, "no licence on Commons"
+    if (f["width"] or 0) < 400:
+        return False, "too small"
+    if re.search(r"\b(diagram|logo|render(ing)?|drawing|scheme|schematic|model|patch|emblem|insignia)\b", f["title"], re.I):
+        return False, f"{f['title']!r} looks like a drawing, logo or model"
+    # the full name, punctuation-insensitive ("Long March 2C" → "longmarch2c"),
+    # must appear in the file's own title, description or categories
+    if _norm(name) not in _norm(f["text"]):
+        return False, f"{f['title']!r} doesn't name {name!r}"
+    return True, f"Commons {f['title']!r} names {name!r}"
+
+
+def find_image_gemini(client: httpx.Client, name: str, family: str | None) -> dict[str, Any] | None:
+    from src.seed.gaps import _json, gemini
+
+    what = f'the rocket "{name}"' + (f' (rocket family: {family})' if family else "")
+    ans = _json(gemini(client, f"Find a Wikimedia Commons photograph of {what}.", role=GEMINI_ROLE))
+    file = (ans or {}).get("file")
+    if not file:
+        return None
+    file = "File:" + re.sub(r"^(File|Image):", "", str(file).split("/wiki/")[-1]).replace("_", " ").strip()
+    f = _commons_file(client, file)
+    if not f:
+        log.info("rocket %s: Gemini's %s isn't on Commons", name, file)
+        return None
+    ok, why = commons_ok(name, f)
+    if not ok:
+        log.info("rocket %s: reject Gemini's %s (%s)", name, file, why)
+        return None
+    return {
+        "url": f["url"], "thumb_url": f["thumb_url"], "source": "Wikimedia Commons (found by Gemini search)",
+        "source_url": f["page_url"], "kind": "photo", "match_note": why,
+        "credit": f["credit"], "license": f["license"], "width": f["width"], "height": f["height"],
+    }
+
+
+def run(limit: int = 200, dry_run: bool = False, ai: bool = False) -> tuple[int, int]:
+    """ai=True (manual runs, needs GEMINI_API_KEY): rockets Wikipedia can't
+    illustrate get a Gemini web search, and unflown rockets are included too."""
+    import os
+
     from src.db.pool import cursor
 
+    ai = ai and bool(os.environ.get("GEMINI_API_KEY"))
     with cursor() as cur:
         cur.execute(
-            """SELECT 'rocket' AS t, id, name FROM rocket_vehicles WHERE image_url IS NULL AND coalesce(total_launches, 0) > 0
+            """SELECT 'rocket' AS t, r.id, r.name, f.name AS family
+                 FROM rocket_vehicles r LEFT JOIN rocket_families f ON f.id = r.family_id
+                WHERE r.image_url IS NULL AND (coalesce(r.total_launches, 0) > 0 OR %(ai)s)
                UNION ALL
-               SELECT 'agency', id, name FROM agencies WHERE logo_url IS NULL AND id IN (SELECT agency_id FROM launch_events)
-               LIMIT %s""",
-            (limit,),
+               SELECT 'agency', id, name, NULL FROM agencies WHERE logo_url IS NULL AND id IN (SELECT agency_id FROM launch_events)
+               LIMIT %(limit)s""",
+            {"ai": ai, "limit": limit},
         )
         todo = cur.fetchall()
     found = 0
@@ -148,6 +236,8 @@ def run(limit: int = 200, dry_run: bool = False) -> tuple[int, int]:
         for row in todo:
             try:
                 img = find_image(client, row["t"], row["name"])
+                if not img and ai and row["t"] == "rocket":
+                    img = find_image_gemini(client, row["name"], row["family"])
             except Exception as e:  # noqa: BLE001 - one bad lookup doesn't stop the run
                 log.warning("%s %s: lookup failed (%s)", row["t"], row["name"], type(e).__name__)
                 continue
@@ -180,8 +270,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m src.seed.images")
     p.add_argument("--limit", type=int, default=200)
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--ai", action="store_true", help="Gemini web search for rockets Wikipedia can't illustrate")
     a = p.parse_args(argv)
-    run(a.limit, a.dry_run)
+    run(a.limit, a.dry_run, a.ai)
     return 0
 
 

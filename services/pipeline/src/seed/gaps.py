@@ -233,12 +233,12 @@ def verify(client: httpx.Client, answer: dict[str, Any]) -> tuple[bool, str]:
     return True, "quote found on page"
 
 
-def gemini(client: httpx.Client, prompt: str, search: bool = True) -> str | None:
+def gemini(client: httpx.Client, prompt: str, search: bool = True, role: str = "") -> str | None:
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         return None
     body: dict[str, Any] = {
-        "systemInstruction": {"parts": [{"text": ROLE}]},
+        "systemInstruction": {"parts": [{"text": role or ROLE}]},
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0},
     }

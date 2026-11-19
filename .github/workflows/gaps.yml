@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "fill | report | drafts | approve | reject | probe"
+        description: "fill | report | drafts | approve | reject | probe | images"
         required: true
         default: fill
       ids:
@@ -40,8 +40,11 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Manual action
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.action != 'images' }}
         run: python -m src.seed.gaps "${{ inputs.action }}" --ids "${{ inputs.ids }}"
+      - name: Rocket photos (Wikipedia, then Gemini web search; checked on Commons)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'images' }}
+        run: python -m src.seed.images --ai --limit 300
       - name: Daily fill and drafts
         if: ${{ github.event_name == 'schedule' }}
         run: |
