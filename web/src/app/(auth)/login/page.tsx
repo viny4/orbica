@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 };
 
 const ERRORS: Record<string, string> = {
-  invalid: "Invalid credentials.",
+  invalid: "Wrong username or password.",
   config: "Sign-in isn't configured on this deployment.",
 };
 
@@ -50,34 +50,39 @@ export default function LoginPage({ searchParams }: { searchParams: { callbackUr
   const error = searchParams.error ? ERRORS[searchParams.error] ?? ERRORS.invalid : null;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-void p-6 font-mono text-ink">
-      <div className="w-full max-w-sm border border-line bg-black/40 p-8 backdrop-blur">
-        <h1 className="mb-8 text-center text-xl font-light uppercase tracking-widest text-accent">System access</h1>
+    <div className="flex min-h-screen items-center justify-center bg-void p-6 text-ink">
+      <div className="w-full max-w-sm rounded-2xl border border-line bg-black/50 p-8 shadow-2xl backdrop-blur">
+        <a href="/" className="mb-1 block text-center text-sm font-semibold tracking-[0.3em] text-accent">ORBICA</a>
+        <h1 className="mb-1 text-center text-lg font-medium">Admin sign-in</h1>
+        <p className="mb-7 text-center text-xs text-ink-3">For the site operator: sync logs and data health.</p>
 
         {error && (
-          <div role="alert" className="mb-6 border border-danger/30 bg-danger/10 p-3 text-center text-xs text-danger">
+          <div role="alert" className="mb-5 rounded-lg border border-danger/30 bg-danger/10 p-3 text-center text-xs text-danger">
             {error}
           </div>
         )}
 
-        <form action={login} className="space-y-6">
+        <form action={login} className="space-y-5">
           <input type="hidden" name="callbackUrl" value={callbackUrl} />
-          <div className="space-y-2">
-            <label htmlFor="username" className="block text-[10px] uppercase tracking-widest text-ink-3">
-              Operator ID
+          <div className="space-y-1.5">
+            <label htmlFor="username" className="block text-xs text-ink-3">
+              Username
             </label>
-            <input id="username" name="username" type="text" autoComplete="username" required className="field w-full p-3" />
+            <input id="username" name="username" type="text" autoComplete="username" autoFocus required className="field w-full rounded-lg p-3" />
           </div>
-          <div className="space-y-2">
-            <label htmlFor="password" className="block text-[10px] uppercase tracking-widest text-ink-3">
-              Passcode
+          <div className="space-y-1.5">
+            <label htmlFor="password" className="block text-xs text-ink-3">
+              Password
             </label>
-            <input id="password" name="password" type="password" autoComplete="current-password" required className="field w-full p-3" />
+            <input id="password" name="password" type="password" autoComplete="current-password" required className="field w-full rounded-lg p-3" />
           </div>
-          <button type="submit" className="btn btn-primary mt-8 w-full">
-            Authenticate
+          <button type="submit" className="btn btn-primary w-full rounded-lg">
+            Sign in
           </button>
         </form>
+        <p className="mt-6 text-center text-[11px] leading-relaxed text-ink-3">
+          Signed in for 24 hours. Forgot the password? Set new ADMIN_USERNAME / ADMIN_PASSWORD in the hosting settings.
+        </p>
       </div>
     </div>
   );
