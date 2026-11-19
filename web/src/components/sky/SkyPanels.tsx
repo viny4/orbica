@@ -166,6 +166,11 @@ function PassRow({ p, name, tz, simTime, selected, cloud, onSelect, onWatch }: {
           <span className="mt-1 flex flex-wrap items-center gap-1.5">
             <span className={`border px-1.5 font-mono text-[9px] uppercase tracking-[0.12em] ${VIS_TONE[p.visibility]}`}>{VIS_LABEL[p.visibility]}</span>
             {p.overhead && <span className="border border-accent/50 px-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-accent">Overhead</span>}
+            {hasScenePhoto(p.norad) && (
+              <span className="border border-emerald-400/50 px-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-emerald-300" title="This satellite photographs the ground; the real photo shows once the pass has happened and is published">
+                📷 {p.max.t <= simTime ? "Photo" : "Photo later"}
+              </span>
+            )}
             {p.visibility === "visible" && cloud != null && <span className="font-mono text-[9px] text-ink-4">{Math.round(cloud)}% cloud</span>}
           </span>
         </button>
@@ -327,7 +332,7 @@ export function PassesTab({
   onSelect: (p: Pass) => void;
   onWatch: (p: Pass) => void;
 }) {
-  const [filter, setFilter] = useState<"all" | "visible" | "high">("all");
+  const [filter, setFilter] = useState<"all" | "visible" | "high" | "photo">("all");
   const [range, setRange] = useState<1 | 7 | 30>(1);
   const [limit, setLimit] = useState(30);
   // a photo picked from the gallery: replay its pass once it's calculated
@@ -351,9 +356,15 @@ export function PassesTab({
       {photoMiss && <p className="-mt-2 mb-4 text-xs text-ink-3">Couldn&apos;t match that photo to a calculated pass. Try another.</p>}
     </>
   );
-  if (!passes) return <p className="text-sm text-ink-3">{computing ? "Predicting rise, peak and set for every pass…" : "Loading…"}</p>;
+  if (!passes)
+    return (
+      <div>
+        {gallery}
+        <p className="text-sm text-ink-3">{computing ? "Predicting rise, peak and set for every pass…" : "Loading…"}</p>
+      </div>
+    );
   const DAYMS = 86_400_000;
-  const keep = (p: Pass) => p.max.elevation >= 10 && (filter === "all" || (filter === "visible" ? p.visibility === "visible" : p.max.elevation >= 60));
+  const keep = (p: Pass) => p.max.elevation >= 10 && (filter === "all" || (filter === "visible" ? p.visibility === "visible" : filter === "photo" ? hasScenePhoto(p.norad) : p.max.elevation >= 60));
   const isUp = (p: Pass) => (p.rise?.t ?? -Infinity) <= simTime && simTime <= (p.set?.t ?? Infinity);
   const list = passes.filter(keep);
   const up = list.filter(isUp);
@@ -433,12 +444,13 @@ export function PassesTab({
           </button>
         ))}
       </div>
-      <div className="mb-3 flex gap-1" role="group" aria-label="Filter passes">
+      <div className="mb-3 flex flex-wrap gap-1" role="group" aria-label="Filter passes">
         {(
           [
             ["all", "All ≥ 10°"],
             ["visible", "Visible to the eye"],
             ["high", "High ≥ 60°"],
+            ["photo", "📷 With photo"],
           ] as const
         ).map(([k, l]) => (
           <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k} className={`border px-2 py-1 font-mono text-[10px] uppercase tracking-[0.12em] ${filter === k ? "border-accent text-accent" : "border-line text-ink-3 hover:text-ink"}`}>

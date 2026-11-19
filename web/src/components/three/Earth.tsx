@@ -99,18 +99,20 @@ const NightLightsShader = {
     varying vec3 vWorldNormal;
     uniform sampler2D uNightMap;
     uniform vec3 uSunDir;
+    uniform float uFade;
     void main() {
       // Only show city lights on the night side (world-space sun comparison).
       float sunDot = dot(normalize(vWorldNormal), normalize(uSunDir));
       float night = smoothstep(-0.05, 0.35, -sunDot);
       vec3 lights = texture2D(uNightMap, vUv).rgb;
       lights *= vec3(1.15, 0.95, 0.72);
-      gl_FragColor = vec4(lights, night);
+      gl_FragColor = vec4(lights, night * uFade);
     }
   `,
   uniforms: {
     uNightMap: { value: null as THREE.Texture | null },
     uSunDir: { value: new THREE.Vector3() },
+    uFade: { value: 1 },
   },
   transparent: true,
   depthWrite: false,
@@ -229,7 +231,11 @@ export function Earth({
     CloudShader.uniforms.uTime.value = clock.getElapsedTime();
     CloudShader.uniforms.uSunDir.value.copy(sunDirection).normalize();
     // Clouds are a blurry 4K layer: fade them out as you zoom down to the sharp tiles.
-    CloudShader.uniforms.uFade.value = THREE.MathUtils.smoothstep(camera.position.length() - EARTH_R, 0.08, 0.35);
+    const alt = camera.position.length() - EARTH_R;
+    CloudShader.uniforms.uFade.value = THREE.MathUtils.smoothstep(alt, 0.08, 0.35);
+    // The city lights are a 500 m/px glow: thin them out up close so they
+    // don't smear over the sharp ground tiles.
+    NightLightsShader.uniforms.uFade.value = 0.35 + 0.65 * THREE.MathUtils.smoothstep(alt, 0.04, 0.4);
     NightLightsShader.uniforms.uSunDir.value.copy(sunDirection).normalize();
   });
 

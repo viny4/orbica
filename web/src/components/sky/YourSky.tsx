@@ -983,7 +983,7 @@ export default function YourSky() {
                 type="button"
                 onClick={() => setBasemap(k)}
                 aria-pressed={basemap === k}
-                title={k === "night" ? "NASA Black Marble: Earth at night" : k === "day" ? "Sentinel-2 cloudless: cloud-free daylight mosaic" : `NASA VIIRS (NOAA-20): the real view of Earth on ${imageryDate}`}
+                title={k === "night" ? "NASA Black Marble: Earth at night" : k === "day" ? "Esri World Imagery: sharp daylight satellite photos" : `NASA VIIRS (NOAA-20): the real view of Earth on ${imageryDate}`}
                 className={`px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors ${basemap === k ? "bg-accent/15 text-accent" : "text-ink-3 hover:text-ink"}`}
               >
                 {l}
@@ -1178,7 +1178,7 @@ export default function YourSky() {
             <span className="text-ink-2">{data ? data.entries.length.toLocaleString() : "—"} objects</span> · CelesTrak / Space-Track TLEs
             {data?.newestEpoch ? ` · newest ${Math.max(0, Math.round((Date.now() - data.newestEpoch) / 3_600_000))} h old` : ""} · SGP4 in your browser
           </span>
-          <span className="max-sm:hidden">{basemap === "night" ? "NASA Black Marble" : basemap === "day" ? "Sentinel-2 cloudless · EOX" : `NASA VIIRS · ${imageryDate}`}</span>
+          <span className="max-sm:hidden">{basemap === "night" ? "NASA Black Marble" : basemap === "day" ? "Esri World Imagery" : `NASA VIIRS · ${imageryDate}`}</span>
         </div>
       </div>
     </div>

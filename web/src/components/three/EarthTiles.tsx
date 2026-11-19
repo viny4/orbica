@@ -5,8 +5,8 @@
 // The base globe is one 3840x1920 picture (~10 km per pixel), which blurs as
 // you zoom in. This layer finds the spot the camera is looking at, works out
 // which zoom level of standard Web-Mercator tiles matches the screen's detail,
-// and drapes a 7x7 grid of those tiles (plus a coarser 7x7 grid under it, so
-// the edges never fall straight back to the blurry base) onto the sphere.
+// and drapes a 7x7 grid of those tiles (plus two coarser 7x7 grids under it
+// that reach out to the horizon when the camera tilts) onto the sphere.
 // Far out (zoom level below MIN_Z) it does nothing and loads nothing.
 //
 // Imagery: Esri World Imagery (no key needed). Credited in SiteFooter.
@@ -23,7 +23,7 @@ const MIN_Z = 6; // base texture is about zoom level 4; below 6 tiles add little
 const MAX_Z = 17; // float32 vertex precision starts to jitter beyond this
 const RADIUS = 3; // tiles each side of the centre tile → 7x7 per level
 const SEG = 16; // grid segments per tile edge (keeps the patch on the curve)
-const CACHE_MAX = 220; // textures kept on the GPU (~256 KB each)
+const CACHE_MAX = 300; // textures kept on the GPU (~256 KB each)
 const SETTLE_MS = 150; // wait for the view to settle before swapping tiles
 const MAX_LAT = 85.05112878; // Web Mercator limit
 
@@ -119,6 +119,7 @@ function tileGeometry(z: number, x: number, y: number, r: number) {
 }
 
 const BLACK = new THREE.Color(0x000000);
+const WHITE = new THREE.Color(0xffffff);
 
 function TileMesh({ z, x, y, anisotropy }: { z: number; x: number; y: number; anisotropy: number }) {
   const key = `${z}/${x}/${y}`;
@@ -139,7 +140,8 @@ function TileMesh({ z, x, y, anisotropy }: { z: number; x: number; y: number; an
   if (!tex) return null;
   return (
     <mesh geometry={geom}>
-      <meshPhongMaterial map={tex} specular={BLACK} shininess={0} />
+      {/* faint self-glow: the night side reads as moonlit ground, not black */}
+      <meshPhongMaterial map={tex} specular={BLACK} shininess={0} emissive={WHITE} emissiveMap={tex} emissiveIntensity={0.12} />
     </mesh>
   );
 }
@@ -197,7 +199,10 @@ export function EarthTiles({ earthRef }: { earthRef: RefObject<THREE.Group> }) {
     let key = "";
     const list: TileSpec[] = [];
     if (z >= MIN_Z) {
-      for (const lz of [z - 2, z]) {
+      // three rings: sharp at the view centre, coarser ones reaching out to
+      // the horizon when the camera tilts (lowest level 3 so 7 tiles never wrap)
+      const seen = new Set<string>();
+      for (const lz of [Math.max(3, z - 4), Math.max(3, z - 2), z].filter((l, i, a) => a.indexOf(l) === i)) {
         const n = 2 ** lz;
         const cx = Math.floor(u * n);
         const cy = Math.min(n - 1, Math.floor(v * n));
@@ -207,7 +212,10 @@ export function EarthTiles({ earthRef }: { earthRef: RefObject<THREE.Group> }) {
           if (y < 0 || y >= n) continue;
           for (let dx = -RADIUS; dx <= RADIUS; dx++) {
             const x = (((cx + dx) % n) + n) % n;
-            list.push({ key: `${lz}/${x}/${y}`, z: lz, x, y });
+            const k = `${lz}/${x}/${y}`;
+            if (seen.has(k)) continue;
+            seen.add(k);
+            list.push({ key: k, z: lz, x, y });
           }
         }
       }

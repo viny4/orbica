@@ -830,7 +830,7 @@ function ConjunctionChip({ items }: { items: { sat_a_name: string; sat_b_name: s
   return (
     <Link
       href="/intel/conjunctions"
-      className="absolute right-8 top-8 z-30 hidden max-w-[400px] border border-danger/40 xl:block bg-black/60 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-2 backdrop-blur-md transition-colors hover:border-danger sm:right-8 sm:top-8"
+      className="absolute right-8 top-8 z-30 hidden max-w-[400px] border border-danger/40 min-[1400px]:block bg-black/60 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-2 backdrop-blur-md transition-colors hover:border-danger sm:right-8 sm:top-8"
     >
       <span key={i} className="block truncate rp-fade-in">
         <span className="text-danger">● Close pass </span>
