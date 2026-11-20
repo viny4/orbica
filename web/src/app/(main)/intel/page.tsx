@@ -5,7 +5,7 @@ import { api, type Conjunction } from "@/lib/api";
 import { EmptyState, safe } from "@/components/EmptyState";
 import { Eyebrow, SectionTitle, StatusDot } from "@/components/ui";
 import { JsonLd, breadcrumbSchema, faqSchema } from "@/components/JsonLd";
-import { KpMeter, WindMeter } from "@/components/intel/Meters";
+import { LiveSpaceWeather } from "@/components/intel/LiveSpaceWeather";
 import { ReentryLadder } from "@/components/intel/ReentryLadder";
 import { ApproachChart } from "@/components/intel/ApproachChart";
 import { ConjunctionRow, ReentryRow, SatName, StormList } from "@/components/intel/Rows";
@@ -24,8 +24,6 @@ import {
   SCREEN,
   snapshotAt,
   stormDays,
-  sunToEarthDays,
-  windLevel,
   type Tone,
 } from "@/lib/intel";
 
@@ -69,6 +67,7 @@ const FAQ = [
   },
 ];
 
+
 const DOT_TONE: Record<Tone, "success" | "warning" | "danger" | undefined> = {
   success: "success",
   warning: "warning",
@@ -91,7 +90,6 @@ export default async function IntelPage() {
   const kp = weather?.kp != null ? Number(weather.kp) : null;
   const kpl = kp != null ? kpLevel(kp) : null;
   const wind = weather?.solar_wind_kms != null ? Number(weather.solar_wind_kms) : null;
-  const wl = wind != null ? windLevel(wind) : null;
   const storms = stormDays(events);
 
   const falling = [...reentries].sort((a, b) => Number(a.perigee_km) - Number(b.perigee_km));
@@ -193,40 +191,7 @@ export default async function IntelPage() {
           description="The Sun constantly blows charged particles at us: the solar wind. When it gusts, Earth's magnetic field shakes, and the upper atmosphere heats up and swells, dragging harder on satellites in low orbit."
         />
         {weather && kp != null && kpl ? (
-          <>
-            <div className="tile-grid lg:grid-cols-2">
-              <div className="tile p-6 sm:p-8">
-                <Reading
-                  label="Geomagnetic activity · Kp index"
-                  value={kp.toFixed(1)}
-                  unit="of 9"
-                  tone={kpl.tone}
-                  state={kpl.scale ? `${kpl.label} · ${kpl.scale}` : kpl.label}
-                />
-                <div className="mt-7">
-                  <KpMeter kp={kp} />
-                </div>
-                <p className="mt-6 text-sm leading-relaxed text-ink-2">{kpl.meaning}</p>
-              </div>
-              <div className="tile p-6 sm:p-8">
-                {wind != null && wl ? (
-                  <>
-                    <Reading label="Solar wind speed" value={Math.round(wind).toLocaleString("en-US")} unit="km/s" tone={wl.tone} state={wl.label} />
-                    <div className="mt-7">
-                      <WindMeter kms={wind} />
-                    </div>
-                    <p className="mt-6 text-sm leading-relaxed text-ink-2">
-                      {wl.meaning} At this speed it takes about {sunToEarthDays(wind).toFixed(1)} days to cover the 150
-                      million km from the Sun to Earth.
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-sm text-ink-3">No solar-wind reading came in with this snapshot.</p>
-                )}
-              </div>
-            </div>
-            <p className="mt-3 font-mono text-[11px] text-ink-4">NOAA Space Weather Prediction Center · read {fmtUtc(weather.captured_at)}</p>
-          </>
+          <LiveSpaceWeather kp={kp} wind={wind} capturedAt={weather.captured_at ?? null} />
         ) : (
           <EmptyState message="No space-weather reading yet." />
         )}
@@ -421,23 +386,6 @@ function BriefTile({
       <p className="mt-3 flex-1 text-sm leading-relaxed text-ink-2">{children}</p>
       <span className={`mt-6 transition-colors group-hover:text-ink ${label}`}>Explained below ↓</span>
     </a>
-  );
-}
-
-function Reading({ label: name, value, unit, tone, state }: { label: string; value: string; unit: string; tone: Tone; state: string }) {
-  const dot = DOT_TONE[tone];
-  return (
-    <div>
-      <div className={label}>{name}</div>
-      <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-2">
-        <span className="text-5xl font-light">{value}</span>
-        <span className="text-ink-3">{unit}</span>
-        <span className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-ink-2 sm:ml-2">
-          {dot && <StatusDot tone={dot} />}
-          {state}
-        </span>
-      </div>
-    </div>
   );
 }
 

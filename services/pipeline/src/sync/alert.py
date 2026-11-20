@@ -115,6 +115,25 @@ def collect(started_at: str) -> RunReport:
     return report
 
 
+def _to_ops_log(report: RunReport, run_url: str) -> None:
+    """Mirror this run's failures into the 7-day ops log (read by the AI auto-fix)."""
+    from src.ops import log as opslog
+
+    for job, reason in report.failed_jobs.items():
+        if job == "data-health":
+            continue
+        msg = f"sync job {job} failed: {reason or 'no error recorded'}"
+        opslog.write("sync.yml", job, msg, level="error", run_url=run_url,
+                     details={"kind": "code", "module": f"services/pipeline/src/sync/refresh.py"},
+                     fingerprint=opslog.fingerprint(f"sync.{job}", reason or ""))
+    for p in report.health_problems:
+        opslog.write("sync.yml", "data-health", p, level="warning", run_url=run_url, details={"kind": "data"},
+                     fingerprint=opslog.fingerprint("sync.data-health", p))
+    if report.workflow_failed and not report.failed_jobs:
+        opslog.write("sync.yml", "workflow", "sync workflow failed outside the logged jobs", level="error",
+                     run_url=run_url, fingerprint=opslog.fingerprint("sync.workflow", "failed outside jobs"))
+
+
 def main() -> int:
     started_at = os.environ.get("SYNC_STARTED_AT", "")
     run_url = os.environ.get("RUN_URL", "")
@@ -127,6 +146,7 @@ def main() -> int:
         telegram.send(f"🔴 Orbica sync: could not read sync_logs ({type(exc).__name__}).\n\n{run_url}")
         return 0
     report.workflow_failed = workflow_failed
+    _to_ops_log(report, run_url)
 
     message = build_message(report, run_url)
     if message is None:

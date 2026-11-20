@@ -84,3 +84,16 @@ jobs:
           curl -sS -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
             --data-urlencode "text=🔴 Orbica database backup failed; the last good copy is still kept. ${RUN_URL}"
+
+      # One line in the 7-day ops log (shown in the daily digest). Never fails the run.
+      - name: Record in ops log
+        if: ${{ always() }}
+        env:
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+          STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$STATUS" = "success" ]; then LVL=info; MSG="backup ok $(date -u +%d\ %b\ %H:%M) UTC"; else LVL=error; MSG="backup failed"; fi
+          # psql only substitutes :'vars' in stdin scripts, not in -c
+          echo "INSERT INTO ops_logs (level, source, job, message, run_url) VALUES (:'lvl', 'backup.yml', 'backup', :'msg', :'url');" \
+            | /usr/lib/postgresql/17/bin/psql "$POSTGRES_URL" -q -v lvl="$LVL" -v msg="$MSG" -v url="$RUN_URL" || true

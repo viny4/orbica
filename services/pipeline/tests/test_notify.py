@@ -6,13 +6,18 @@ def ev(i, kind, severity="notice", **details):
 
 
 def test_time_change_message_has_old_new_and_shift():
-    msg = notify.format_event(ev(1, "launch.time_changed", previous_time="2026-11-19T03:00:00Z", new_time="2026-11-18T03:14:00Z", moved_minutes=-1426, status="Go"))
+    msg, buttons = notify.format_event(ev(1, "launch.time_changed", previous_time="2026-11-19T03:00:00Z", new_time="2026-11-18T03:14:00Z", moved_minutes=-1426, status="Go"))
     assert "LAUNCH TIME CHANGED" in msg
-    assert "Previous: Thu 19 Nov 2026, 03:00 UTC · 08:30 IST" in msg
-    assert "Now: Wed 18 Nov 2026, 03:14 UTC · 08:44 IST" in msg
+    assert "<b>Previous:</b> Thu 19 Nov 2026, 03:00 UTC · 08:30 IST" in msg
+    assert "<b>Now:</b> Wed 18 Nov 2026, 03:14 UTC · 08:44 IST" in msg
     assert "23 h 46 min earlier" in msg
     assert "Source: Launch Library 2" in msg
-    assert "/launches/id1" in msg
+    assert buttons == [("🚀 Open launch", "https://orbica.space/launches/id1")]
+
+
+def test_values_are_html_escaped():
+    msg, _ = notify.format_event({"id": 1, "kind": "launch.new", "title": "A <b> & B", "details": {}})
+    assert "A &lt;b&gt; &amp; B" in msg
 
 
 def test_burst_of_routine_events_becomes_one_digest_but_warnings_stay_alone():
@@ -22,18 +27,18 @@ def test_burst_of_routine_events_becomes_one_digest_but_warnings_stay_alone():
     assert len(plan) == 2
     assert plan[0][0] == [99]
     assert sorted(plan[1][0]) == list(range(10))
-    assert "10 changes" in plan[1][1]
+    assert "10 changes" in plan[1][1][0]
 
 
 def test_few_routine_events_are_sent_one_by_one():
     plan = notify.plan_messages([ev(1, "launch.new"), ev(2, "launch.status_changed", previous_status="TBD", new_status="Go")])
     assert [ids for ids, _ in plan] == [[1], [2]]
-    assert "TBD" in plan[1][1] and "Go" in plan[1][1]
+    assert "TBD" in plan[1][1][0] and "Go" in plan[1][1][0]
 
 
 def test_push_message_lists_commits_and_areas():
-    msg = notify.format_event({"id": 1, "kind": "code.push", "severity": "info", "title": "push", "details": {"commits": ["abc1234 Fix sky"], "files_changed": 3, "areas": ["Web", "Database"], "tests": "passed"}})
-    assert "PROJECT UPDATE" in msg and "abc1234 Fix sky" in msg and "Web, Database" in msg and "Tests: passed" in msg
+    msg, _ = notify.format_event({"id": 1, "kind": "code.push", "severity": "info", "title": "push", "details": {"commits": ["abc1234 Fix sky"], "files_changed": 3, "areas": ["Web", "Database"], "tests": "passed"}})
+    assert "PROJECT UPDATE" in msg and "abc1234 Fix sky" in msg and "Web, Database" in msg and "<b>Tests:</b> passed" in msg
 
 
 def test_daily_digest_counts_and_examples():
@@ -47,5 +52,5 @@ def test_daily_digest_counts_and_examples():
     assert "New satellites catalogued: 2" in text and "e.g. EOS-09" in text and "STARLINK-1" not in text.split("e.g.")[1]
     assert "New articles collected: 1" in text and "Big news (NASA)" in text
     assert "Falcon 9 | X: success" in text and "Electron | Y" in text
-    msg = notify.format_event({"id": 1, "kind": "digest.daily", "title": text, "details": {}})
+    msg, _ = notify.format_event({"id": 1, "kind": "digest.daily", "title": text, "details": {}})
     assert msg == text

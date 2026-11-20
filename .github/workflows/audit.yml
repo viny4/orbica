@@ -1,0 +1,47 @@
+name: Daily audit
+
+# Every day 04:30 UTC (10:00 IST): checks that what Orbica shows is complete
+# and true: missing photos / logos / descriptions, rockets the 3D model has to
+# guess, satellite positions vs CelesTrak and wheretheiss.at, synced launch
+# data vs Launch Library 2, intel freshness vs NOAA, and failed workflow runs.
+# Problems go to ops_logs (kept 7 days) and one report goes to Telegram.
+# (services/pipeline/src/ops/audit.py)
+on:
+  schedule:
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Comma list of checks (content,3d,tracker,data,intel,workflows); empty = all"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/pipeline
+    env:
+      POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run the audit
+        run: python -m src.ops.audit --only "${{ inputs.only }}"
+      - name: Purge ops logs older than 7 days
+        if: ${{ always() }}
+        run: python -m src.ops.log purge
