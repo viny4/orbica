@@ -22,7 +22,8 @@ from src.db import cursor, latest_tles
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("conjunctions")
 
-HORIZON_HOURS = 3
+HORIZON_HOURS = 8     # past the next 6-hourly sync, so the list always has upcoming passes
+CHUNK_STEPS = 240     # propagate 2 h at a time to keep memory flat
 STEP_SECONDS = 30
 THRESHOLD_KM = 10.0   # screening distance
 MIN_REL_KMS = 0.5     # below this the pair is docked/co-flying, not a real crossing
@@ -53,30 +54,31 @@ def compute() -> int:
         jd[i], fr[i] = jday(t.year, t.month, t.day, t.hour, t.minute, t.second + t.microsecond * 1e-6)
 
     arr = SatrecArray(satrecs)
-    e, r, v = arr.sgp4(jd, fr)   # r,v: (M, N, 3) km / km·s in TEME
-
     launches = [_launch(m.get("cospar_id")) for m in meta]
 
     best: dict[tuple[int, int], tuple[float, int, float]] = {}
-    for ti in range(n):
-        ok = e[:, ti] == 0
-        idx = np.nonzero(ok)[0]
-        if idx.size < 2:
-            continue
-        pos = r[idx, ti, :]
-        tree = cKDTree(pos)
-        for i, j in tree.query_pairs(THRESHOLD_KM):
-            a, b = int(idx[i]), int(idx[j])
-            # Skip co-deployed objects (same launch) — intentional formations.
-            if launches[a] and launches[a] == launches[b]:
+    for c0 in range(0, n, CHUNK_STEPS):
+        e, r, v = arr.sgp4(jd[c0:c0 + CHUNK_STEPS], fr[c0:c0 + CHUNK_STEPS])  # (M, chunk, 3) km / km·s in TEME
+        for k in range(e.shape[1]):
+            ti = c0 + k
+            ok = e[:, k] == 0
+            idx = np.nonzero(ok)[0]
+            if idx.size < 2:
                 continue
-            rel = float(np.linalg.norm(v[a, ti, :] - v[b, ti, :]))
-            if rel < MIN_REL_KMS:  # docked / co-flying, not a crossing
-                continue
-            d = float(np.linalg.norm(pos[i] - pos[j]))
-            key = (a, b) if a < b else (b, a)
-            if key not in best or d < best[key][0]:
-                best[key] = (d, ti, rel)
+            pos = r[idx, k, :]
+            tree = cKDTree(pos)
+            for i, j in tree.query_pairs(THRESHOLD_KM):
+                a, b = int(idx[i]), int(idx[j])
+                # Skip co-deployed objects (same launch) — intentional formations.
+                if launches[a] and launches[a] == launches[b]:
+                    continue
+                rel = float(np.linalg.norm(v[a, k, :] - v[b, k, :]))
+                if rel < MIN_REL_KMS:  # docked / co-flying, not a crossing
+                    continue
+                d = float(np.linalg.norm(pos[i] - pos[j]))
+                key = (a, b) if a < b else (b, a)
+                if key not in best or d < best[key][0]:
+                    best[key] = (d, ti, rel)
 
     ranked = sorted(best.items(), key=lambda kv: kv[1][0])[:KEEP]
     rows = []
