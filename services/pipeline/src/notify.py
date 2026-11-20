@@ -312,7 +312,7 @@ def sync_summary(started_at: str, status: str, run_url: str = "", run_id: str = 
 def build_digest(sats: list[dict[str, Any]], articles: list[dict[str, Any]], done: list[dict[str, Any]], soon: list[dict[str, Any]], day: str,
                  ops: dict[str, Any] | None = None) -> str:
     """The daily digest (Telegram HTML): what was added in the last 24 h and what's next."""
-    lines = [f"🗞 <b>ORBICA DAILY DIGEST</b>", f"<i>{esc(day)}</i>", RULE]
+    lines = ["🗞 <b>ORBICA DAILY DIGEST</b>", f"<i>{esc(day)}</i>", RULE]
     lines.append(f"🛰 <b>New satellites catalogued: {len(sats)}</b>")
     by_purpose: dict[str, int] = {}
     for r in sats:

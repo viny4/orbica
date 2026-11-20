@@ -124,7 +124,7 @@ def _to_ops_log(report: RunReport, run_url: str) -> None:
             continue
         msg = f"sync job {job} failed: {reason or 'no error recorded'}"
         opslog.write("sync.yml", job, msg, level="error", run_url=run_url,
-                     details={"kind": "code", "module": f"services/pipeline/src/sync/refresh.py"},
+                     details={"kind": "code", "module": "services/pipeline/src/sync/refresh.py"},
                      fingerprint=opslog.fingerprint(f"sync.{job}", reason or ""))
     for p in report.health_problems:
         opslog.write("sync.yml", "data-health", p, level="warning", run_url=run_url, details={"kind": "data"},
