@@ -61,6 +61,18 @@ class SpaceTrackClient:
         log.info("Space-Track GP: %d element sets for %d ids", len(rows), len(norad_ids))
         return rows
 
+    def satcat_for(self, norad_ids: list[int], batch: int = 500) -> list[dict]:
+        """SATCAT rows (DECAY, CURRENT, OBJECT_NAME…) for specific objects."""
+        if not self._authed:
+            self.login()
+        rows: list[dict] = []
+        for i in range(0, len(norad_ids), batch):
+            ids = ",".join(str(n) for n in norad_ids[i:i + batch])
+            r = self._c.get(f"{BASE}/basicspacedata/query/class/satcat/NORAD_CAT_ID/{ids}/format/json")
+            r.raise_for_status()
+            rows.extend(r.json())
+        return rows
+
     def satcat(self) -> list[dict]:
         """The full satellite catalogue: NORAD id, decay date, RCS size, etc.
 

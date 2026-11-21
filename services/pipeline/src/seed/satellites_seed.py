@@ -268,6 +268,10 @@ def fill_missing_tles(stale_days: int = 7) -> tuple[int, int, dict]:
         return 0, 0, {"stale": 0}
     with SpaceTrackClient() as st:
         rows = st.gp(sorted(todo))
+        # GP only holds objects still in orbit: ask SATCAT about the rest
+        seen = {int(r["NORAD_CAT_ID"]) for r in rows if str(r.get("NORAD_CAT_ID", "")).isdigit()}
+        missing = sorted(set(todo) - seen)
+        cat = st.satcat_for(missing) if missing else []
 
     captured = datetime.now(timezone.utc)
     tle_rows, decayed = [], []
@@ -282,6 +286,18 @@ def fill_missing_tles(stale_days: int = 7) -> tuple[int, int, dict]:
             decayed.append((r["DECAY_DATE"][:10], sat_id))
         elif r.get("TLE_LINE1") and r.get("TLE_LINE2"):
             tle_rows.append((sat_id, captured, r["TLE_LINE1"], r["TLE_LINE2"], "space-track", sat_id, r["TLE_LINE1"]))
+    cat_ids = set()
+    for r in cat:
+        try:
+            sat_id = todo.get(int(r.get("NORAD_CAT_ID")))
+        except (TypeError, ValueError):
+            continue
+        cat_ids.add(int(r["NORAD_CAT_ID"]))
+        if sat_id and r.get("DECAY"):
+            decayed.append((r["DECAY"][:10], sat_id))
+    unknown = [n for n in missing if n not in cat_ids]
+    if unknown:
+        log.info("not in Space-Track at all (sample): %s", unknown[:25])
     with cursor() as cur:
         cur.executemany(
             """INSERT INTO tle_snapshots (satellite_id, captured_at, tle_line1, tle_line2, source)
