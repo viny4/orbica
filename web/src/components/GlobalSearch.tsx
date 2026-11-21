@@ -7,6 +7,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { sendEvent } from "@/hooks/useAnalytics";
 import { rpcCall } from "@/lib/db";
 
 type Kind = "rocket" | "satellite" | "agency" | "launch" | "site";
@@ -40,6 +41,13 @@ export default function GlobalSearch() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
+  // Record what people search for, once they stop typing (admin "top searches").
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) return;
+    const id = setTimeout(() => void sendEvent("search", { query: term.slice(0, 100) }), 1500);
+    return () => clearTimeout(id);
+  }, [q]);
   const [results, setResults] = useState<Result[]>([]);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);

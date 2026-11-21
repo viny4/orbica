@@ -75,57 +75,57 @@ function getSessionIds() {
   return { sessionId, anonId };
 }
 
+// Send one event (fire-and-forget). Usable outside React, e.g. search boxes.
+export async function sendEvent(eventType: OrbicaEvent, payload?: any): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const viaRpc = rpcEnabled();
+  if (!viaRpc && !ANALYTICS_URL) return; // no endpoint configured — skip (never hit localhost in prod)
+
+  try {
+    const { sessionId, anonId } = getSessionIds();
+    
+    // Loaded at send time, not with the page: ua-parser-js is ~13 kB gzip
+    // and every route used to ship it in the root layout bundle.
+    const { UAParser } = await import('ua-parser-js');
+    const parser = new UAParser();
+    const browserObj = parser.getBrowser();
+    const osObj = parser.getOS();
+    const deviceObj = parser.getDevice();
+
+    const eventData: AnalyticsPayload = {
+      anonymous_user_id: anonId,
+      session_id: sessionId,
+      event_type: eventType,
+      payload,
+      path: window.location.pathname,
+      referrer: document.referrer || '',
+      browser: `${browserObj.name || ''} ${browserObj.version || ''}`.trim(),
+      os: `${osObj.name || ''} ${osObj.version || ''}`.trim(),
+      device: deviceObj.type || 'desktop',
+      screen_resolution: `${window.screen.width}x${window.screen.height}`,
+    };
+
+    // Fire-and-forget; never block the UI.
+    const sent = viaRpc
+      ? sendTrackEvent({ ...eventData })
+      : fetch(`${ANALYTICS_URL}/track`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(eventData),
+          keepalive: true,
+        });
+    await sent.catch(() => {
+      // Swallow network errors — analytics must never surface to users.
+    });
+  } catch {
+    // Ignore — tracking is best-effort.
+  }
+    }
+
 export function useAnalytics() {
   const pathname = usePathname();
 
-  const trackEvent = useCallback(
-    async (eventType: OrbicaEvent, payload?: any) => {
-      if (typeof window === 'undefined') return;
-      const viaRpc = rpcEnabled();
-      if (!viaRpc && !ANALYTICS_URL) return; // no endpoint configured — skip (never hit localhost in prod)
-
-      try {
-        const { sessionId, anonId } = getSessionIds();
-        
-        // Loaded at send time, not with the page: ua-parser-js is ~13 kB gzip
-        // and every route used to ship it in the root layout bundle.
-        const { UAParser } = await import('ua-parser-js');
-        const parser = new UAParser();
-        const browserObj = parser.getBrowser();
-        const osObj = parser.getOS();
-        const deviceObj = parser.getDevice();
-
-        const eventData: AnalyticsPayload = {
-          anonymous_user_id: anonId,
-          session_id: sessionId,
-          event_type: eventType,
-          payload,
-          path: window.location.pathname,
-          referrer: document.referrer || '',
-          browser: `${browserObj.name || ''} ${browserObj.version || ''}`.trim(),
-          os: `${osObj.name || ''} ${osObj.version || ''}`.trim(),
-          device: deviceObj.type || 'desktop',
-          screen_resolution: `${window.screen.width}x${window.screen.height}`,
-        };
-
-        // Fire-and-forget; never block the UI.
-        const sent = viaRpc
-          ? sendTrackEvent({ ...eventData })
-          : fetch(`${ANALYTICS_URL}/track`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(eventData),
-              keepalive: true,
-            });
-        await sent.catch(() => {
-          // Swallow network errors — analytics must never surface to users.
-        });
-      } catch {
-        // Ignore — tracking is best-effort.
-      }
-    },
-    []
-  );
+  const trackEvent = sendEvent;
 
   const trackAction = useCallback(
     (eventType: OrbicaEvent, payload?: any) => {
