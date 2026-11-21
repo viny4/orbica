@@ -4,7 +4,6 @@ export const runtime = "edge";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PageHeader, Chip } from "@/components/ui";
-import { apiFetch } from "@/lib/clientApi";
 
 interface SyncLog {
   id: string;
@@ -37,7 +36,7 @@ export default function SyncLogsPage() {
       status: currentStatus
     });
 
-    apiFetch(`/api/v1/sync-logs?${params.toString()}`)
+    fetch(`/api/admin/sync-logs?${params.toString()}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { total: 0, data: [] }))
       .then((res: { total: number, data: SyncLog[] }) => {
         setLogs(res.data || []);
