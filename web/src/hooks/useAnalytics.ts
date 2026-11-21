@@ -1,6 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { rpcEnabled, sendTrackEvent } from '@/lib/rpc';
+import { rpcEnabled } from '@/lib/rpc';
 
 declare global {
   interface Window {
@@ -78,9 +78,10 @@ function getSessionIds() {
 
 // ── Tracking v3 ─────────────────────────────────────────────────────────
 // Events go to our own /api/t edge endpoint, which adds Cloudflare's network
-// facts and the database scores each hit for bots. If that endpoint isn't set
-// up (503) or fails, we fall back to the anon RPC for the rest of the visit.
-let v3Down = false;
+// facts and the database scores each hit for bots. There is deliberately NO
+// fallback: the old anon RPC skipped bot scoring and was used almost only by
+// scrapers (data/schemas/47_close_legacy_tracking.sql). If /api/t fails, the
+// event is dropped.
 
 // Cheap automation hints, read once per event. Never fingerprinting: no
 // canvas, fonts or audio probes — just flags the browser already exposes.
@@ -137,7 +138,7 @@ function resetActivity() {
 let exitSentFor = '';
 let lastBase: AnalyticsPayload | null = null;
 function sendExit() {
-  if (!lastBase || v3Down || exitSentFor === lastBase.path + act.start) return;
+  if (!lastBase || exitSentFor === lastBase.path + act.start) return;
   exitSentFor = lastBase.path + act.start;
   const visible = act.visibleMs + (act.visibleSince ? Date.now() - act.visibleSince : 0);
   const body = JSON.stringify({
@@ -201,18 +202,13 @@ export async function sendEvent(eventType: OrbicaEvent, payload?: any): Promise<
       return;
     }
 
-    if (!v3Down) {
-      const res = await fetch('/api/t', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...eventData, signals: botSignals() }),
-        keepalive: true,
-      }).catch(() => null);
-      if (res && res.ok) return;
-      v3Down = true; // not configured or failing: use the old path from now on
-    }
     // Swallow network errors — analytics must never surface to users.
-    await sendTrackEvent({ ...eventData }).catch(() => {});
+    await fetch('/api/t', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...eventData, signals: botSignals() }),
+      keepalive: true,
+    }).catch(() => {});
   } catch {
     // Ignore — tracking is best-effort.
   }
