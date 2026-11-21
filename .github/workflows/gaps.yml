@@ -44,13 +44,13 @@ jobs:
         run: python -m src.seed.gaps "${{ inputs.action }}" --ids "${{ inputs.ids }}"
       - name: Rocket photos (Wikipedia, then Gemini web search; checked on Commons)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'images' }}
-        run: python -m src.seed.images --ai --limit 300
+        run: python -m src.seed.images --ai --limit 300 --fallbacks
       - name: Daily fill and drafts
         if: ${{ github.event_name == 'schedule' }}
         run: |
           python -m src.seed.gaps fill --limit 40
           python -m src.seed.gaps drafts --limit 10
-          python -m src.seed.images --ai --limit 40
+          python -m src.seed.images --ai --limit 40 --fallbacks
       - name: Weekly report (Mondays)
         if: ${{ github.event_name == 'schedule' && github.event.schedule == '0 4 * * *' }}
         run: |

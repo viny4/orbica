@@ -219,6 +219,9 @@ def main() -> int:
     _step("wikidata-images", enrich_wikidata_images.enrich)
     # licensed Wikimedia photos / logos for rockets and agencies still without one
     _step("entity-images", lambda: images.run(limit=60))
+    # rockets still without a photo: their own launch photo, else a family
+    # photo, marked as a stand-in so the exact search keeps trying
+    _step("rocket-image-fallbacks", images.fill_fallbacks)
     critical_ok &= _step("news", articles.ingest)
     _step("year-summary", refresh_year_summary)
 

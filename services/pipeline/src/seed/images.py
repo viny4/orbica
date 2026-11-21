@@ -237,7 +237,10 @@ def run(limit: int = 200, dry_run: bool = False, ai: bool = False) -> tuple[int,
         cur.execute(
             """SELECT 'rocket' AS t, r.id, r.name, f.name AS family
                  FROM rocket_vehicles r LEFT JOIN rocket_families f ON f.id = r.family_id
-                WHERE r.image_url IS NULL AND (coalesce(r.total_launches, 0) > 0 OR %(ai)s)
+                -- no photo yet, or only a stand-in (launch/family photo) we'd like to upgrade
+                WHERE (r.image_url IS NULL OR EXISTS (SELECT 1 FROM entity_images e WHERE e.entity_type = 'rocket'
+                       AND e.entity_id = r.id AND e.kind = 'fallback'))
+                  AND (coalesce(r.total_launches, 0) > 0 OR %(ai)s)
                   -- AI runs skip rockets Gemini already searched in the last 30 days
                   AND NOT (%(ai)s AND EXISTS (SELECT 1 FROM field_provenance p WHERE p.entity_type = 'rocket'
                        AND p.entity_id = r.id AND p.field = 'image_url' AND p.method = 'checked-none-gemini'
@@ -278,16 +281,90 @@ def run(limit: int = 200, dry_run: bool = False, ai: bool = False) -> tuple[int,
                 cur.execute(
                     """INSERT INTO entity_images (entity_type, entity_id, kind, url, thumb_url, source, source_url, credit, license, width, height, match_note)
                        VALUES (%(t)s, %(id)s, %(kind)s, %(url)s, %(thumb_url)s, %(source)s, %(source_url)s, %(credit)s, %(license)s, %(width)s, %(height)s, %(match_note)s)
-                       ON CONFLICT (entity_type, entity_id) DO UPDATE SET url = EXCLUDED.url, thumb_url = EXCLUDED.thumb_url, source_url = EXCLUDED.source_url,
+                       ON CONFLICT (entity_type, entity_id) DO UPDATE SET kind = EXCLUDED.kind, url = EXCLUDED.url, thumb_url = EXCLUDED.thumb_url,
+                         source = EXCLUDED.source, source_url = EXCLUDED.source_url,
                          credit = EXCLUDED.credit, license = EXCLUDED.license, match_note = EXCLUDED.match_note, verified_at = now()""",
                     {"t": row["t"], "id": row["id"], "credit": None, "license": None, "width": None, "height": None, **img},
                 )
                 if row["t"] == "rocket":
-                    cur.execute("UPDATE rocket_vehicles SET image_url = %s WHERE id = %s AND image_url IS NULL", (img["url"], row["id"]))
+                    # an exact photo also replaces a stand-in (row came from the fallback set)
+                    cur.execute("UPDATE rocket_vehicles SET image_url = %s WHERE id = %s", (img["url"], row["id"]))
                 else:
                     cur.execute("UPDATE agencies SET logo_url = %s WHERE id = %s AND logo_url IS NULL", (img["url"], row["id"]))
     log.info("images: %d of %d filled", found, len(todo))
     return found, len(todo)
+
+
+def fill_fallbacks(dry_run: bool = False) -> dict[str, Any]:
+    """Stand-in photos for rockets the exact search can't illustrate, best first:
+      1. a photo of one of this rocket's own launches (it IS this rocket);
+      2. the photo of the most-flown sibling in the same family that has a real one;
+      3. the family's Wikipedia lead photo.
+    Stored with kind='fallback' so run() keeps looking for an exact photo and
+    replaces it when found. Fill-only: never touches a rocket with a photo."""
+    from src.db.pool import cursor
+
+    counts = {"launch": 0, "family": 0, "family-page": 0}
+    with cursor() as cur:
+        cur.execute(
+            """SELECT r.id, r.name, f.name AS family,
+                      (SELECT le.image_url FROM launch_events le
+                        WHERE le.rocket_id = r.id AND coalesce(le.image_url, '') <> ''
+                        ORDER BY le.launch_time DESC NULLS LAST LIMIT 1) AS launch_img,
+                      (SELECT s.image_url || '|' || s.name FROM rocket_vehicles s
+                        WHERE s.family_id = r.family_id AND s.id <> r.id AND coalesce(s.image_url, '') <> ''
+                          AND NOT EXISTS (SELECT 1 FROM entity_images e WHERE e.entity_type = 'rocket'
+                                          AND e.entity_id = s.id AND e.kind = 'fallback')
+                        ORDER BY s.total_launches DESC NULLS LAST LIMIT 1) AS sibling
+                 FROM rocket_vehicles r LEFT JOIN rocket_families f ON f.id = r.family_id
+                WHERE coalesce(r.image_url, '') = ''"""
+        )
+        todo = cur.fetchall()
+
+    family_cache: dict[str, dict[str, Any] | None] = {}
+    with httpx.Client(headers=HEADERS, timeout=20, follow_redirects=True) as client:
+        for row in todo:
+            img: dict[str, Any] | None = None
+            if row["launch_img"]:
+                img = {"url": row["launch_img"], "source": "Launch Library 2", "source_url": None,
+                       "match_note": "photo of one of this rocket's own launches"}
+                how = "launch"
+            elif row["sibling"]:
+                url, sib = row["sibling"].split("|", 1)
+                img = {"url": url, "source": "Orbica (family photo)", "source_url": None,
+                       "match_note": f"same family ({row['family']}): photo of {sib}"}
+                how = "family"
+            elif row["family"]:
+                fam = row["family"]
+                if fam not in family_cache:
+                    try:
+                        family_cache[fam] = find_image(client, "rocket", fam)
+                        time.sleep(0.5)
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("family %s: lookup failed (%s)", fam, type(e).__name__)
+                        family_cache[fam] = None
+                found = family_cache[fam]
+                if found:
+                    img = {**found, "match_note": f"{fam} family photo from Wikipedia"}
+                    how = "family-page"
+            if not img:
+                continue
+            counts[how] += 1
+            log.info("rocket %s ← %s (%s)", row["name"], how, img["match_note"])
+            if dry_run:
+                continue
+            with cursor() as cur:
+                cur.execute(
+                    """INSERT INTO entity_images (entity_type, entity_id, kind, url, thumb_url, source, source_url, credit, license, match_note)
+                       VALUES ('rocket', %(id)s, 'fallback', %(url)s, %(thumb_url)s, %(source)s, %(source_url)s, %(credit)s, %(license)s, %(match_note)s)
+                       ON CONFLICT (entity_type, entity_id) DO NOTHING""",
+                    {"id": row["id"], "thumb_url": None, "credit": None, "license": None, **img},
+                )
+                cur.execute("UPDATE rocket_vehicles SET image_url = %s WHERE id = %s AND coalesce(image_url, '') = ''",
+                            (img["url"], row["id"]))
+    total = sum(counts.values())
+    log.info("fallback images: %d of %d filled %s", total, len(todo), counts)
+    return {"updated": total, "details": {**counts, "missing_before": len(todo)}}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -296,8 +373,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limit", type=int, default=200)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--ai", action="store_true", help="Gemini web search for rockets Wikipedia can't illustrate")
+    p.add_argument("--fallbacks", action="store_true", help="after the search, fill the rest with launch/family stand-in photos")
     a = p.parse_args(argv)
     run(a.limit, a.dry_run, a.ai)
+    if a.fallbacks:
+        fill_fallbacks(a.dry_run)
     return 0
 
 
