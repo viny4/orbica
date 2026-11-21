@@ -150,16 +150,21 @@ def check_3d(cur) -> Section:
                     WHERE s.created_at > now() - interval '3 days' AND coalesce(s.status, 'active') <> 'decayed'
                       AND NOT EXISTS (SELECT 1 FROM tle_snapshots t WHERE t.satellite_id = s.id)""")
     n = cur.fetchone()
-    cur.execute("""SELECT count(*) AS n FROM satellites s WHERE s.status = 'active' AND NOT EXISTS (
-                     SELECT 1 FROM tle_snapshots t WHERE t.satellite_id = s.id AND t.captured_at > now() - interval '7 days')""")
+    # Only objects we actually draw (they have a TLE) but from an old one are a
+    # problem. Objects with no TLE at all are ones Space-Track publishes no
+    # orbit for (mostly classified): not on the tracker, nothing to fix.
+    cur.execute("""SELECT count(*) FILTER (WHERE last IS NOT NULL AND last < now() - interval '7 days') AS n,
+                          count(*) FILTER (WHERE last IS NULL) AS no_public
+                     FROM (SELECT (SELECT max(t.captured_at) FROM tle_snapshots t WHERE t.satellite_id = s.id) AS last
+                             FROM satellites s WHERE s.status = 'active') x""")
     stale = cur.fetchone()
-    s.summary = f"{r['n']} flying rockets drawn with a generic shape; {stale['n']:,} active satellites without a TLE in 7 days"
+    s.summary = f"{r['n']} flying rockets drawn with a generic shape; {stale['n']:,} satellites drawn from a TLE older than 7 days; {stale['no_public']:,} in orbit with no public orbit (classified, not shown)"
     if r["n"]:
         s.problems.append(f"{r['n']} rockets lack height/diameter, so the 3D model is a guess: {', '.join((r['names'] or [])[:6])}")
     if n["n"]:
         s.problems.append(f"{n['n']} satellites added in the last 3 days have no orbit data yet (not in 3D / tracker): {', '.join((n['names'] or [])[:5])}")
-    if stale["n"] > 2000:
-        s.problems.append(f"{stale['n']:,} 'active' satellites have no TLE from the last 7 days (shown at stale positions)")
+    if stale["n"] > 50:
+        s.problems.append(f"{stale['n']:,} satellites are drawn from a TLE older than 7 days (stale positions)")
     return s
 
 
