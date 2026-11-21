@@ -140,6 +140,7 @@ export default function SatelliteBrowser({ initialFilters, initialItems }: { ini
                   <SafeImg
                     src={s.image_url}
                     alt={s.name}
+                    width={400}
                     className="absolute inset-0 h-full w-full object-cover opacity-90 transition-[opacity,transform] duration-500 group-hover:scale-[1.03] group-hover:opacity-100"
                     fallback={<Glyph s={s} />}
                     placeholder={<Glyph s={s} />}

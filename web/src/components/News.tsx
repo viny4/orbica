@@ -33,6 +33,7 @@ export function News({ articles, heading = "In the news" }: { articles: Article[
               <SafeImg
                 src={a.image_url}
                 alt=""
+                width={96}
                 className="w-24 h-24 object-cover flex-shrink-0 border border-line"
               />
             )}

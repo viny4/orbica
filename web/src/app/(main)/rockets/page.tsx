@@ -149,7 +149,7 @@ export default async function RocketsPage({ searchParams }: { searchParams: { fi
                   <Link href={`/rockets/${r.slug}`} className="group relative block overflow-hidden border border-line bg-surface transition-colors defer-render hover:border-accent/60">
                     <div className="relative aspect-[4/3] overflow-hidden">
                       {img ? (
-                        <SafeImg src={img} alt={r.name} className="h-full w-full object-cover opacity-90 transition-[opacity,transform] duration-700 group-hover:scale-[1.05] group-hover:opacity-100" fallback={<NoPhoto />} />
+                        <SafeImg src={img} alt={r.name} width={400} className="h-full w-full object-cover opacity-90 transition-[opacity,transform] duration-700 group-hover:scale-[1.05] group-hover:opacity-100" fallback={<NoPhoto />} />
                       ) : (
                         <NoPhoto />
                       )}
