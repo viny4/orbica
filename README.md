@@ -4,6 +4,51 @@
 
 Gunter's Space Page has the data depth but a 2001 UI. CesiumJS trackers have live 3D but no historical depth. **Orbica combines both**: Timeline → Agency → Rocket → 3D model → Satellites it launched → Live 3D orbit, all in one connected graph.
 
+**Live at [orbica.space](https://orbica.space)** · ~8,150 launches · ~28,200 catalogued objects (~20,400 active) · 530+ rockets · 350 agencies · 1957 → today, refreshed every 6 hours.
+
+---
+
+## Feature tour
+
+### Live 3D and maps
+| Page | What you see |
+|---|---|
+| **Home** (`/`) | A live, slowly turning globe with the satellites up right now, one headline question, the next launch countdown, a featured flight with video, a launches-per-year histogram and an "on this day" carousel. |
+| **Track** (`/track`) | Full-screen HUD over a 3D Earth with ~16k satellites moving in real time (SGP4). Click any dot to lock on: orbit path, ground footprint, live telemetry panel. A time machine scrubs the whole sky forward and back. Real 3D satellite and ISS models, no halos or rings. |
+| **Your Sky** (`/sky`) | A MapLibre map of what passes over *your* location: pass predictions, a cinematic **Follow** camera (fly-in, drift, live telemetry), a chase camera, 3D terrain and relief when zoomed in, orbital atmosphere and horizon haze, night shading. Replays "develop" the real satellite photo each pass took, plus a time-lapse of the place since 2016. Share links unfurl into the place's newest photo. |
+| **ISS** (`/iss`) | Full-screen orbit view with the real ISS model, live stats and an animated details popup. |
+| **Intel** (`/intel`) | Conjunction screening (close approaches, 8 h ahead), reentry watch and space weather (Kp forecast). |
+
+### Encyclopedia
+| Page | What you see |
+|---|---|
+| **Launches** (`/launches/[id]`, `/upcoming`) | Each launch as a mission dossier: the real flight timeline, boosters and landings, an ascent display, schedule history with moved-time badges, countdowns. |
+| **Rockets** (`/rockets`, `/compare`) | Specs, licensed photos, a 3D rocket viewer whose stages respond to clicks and taps, launch-sequence playback, side-by-side comparison. Air-launched, winged and solid-motor vehicles are modelled as they really are. |
+| **Satellites** (`/satellites`) | Filterable catalogue (orbit, status, purpose, object type) and a dossier per object with a 3D model, where it is now and its history. Rocket bodies show the photo of the rocket they flew on. |
+| **Constellations** | What each one is, how high and where it flies, and how it changes over time on a globe. |
+| **Agencies, Launch sites** | Who launches to space, then and now; pads on the map. |
+| **Timeline, On this day, Failures** | Each year as a story with an interactive launches-per-year chart and decades as chapters; history for today's date; the failure archive. |
+| **Search** (`⌘K`) | Global search across everything, from any page. |
+
+### UI and animation highlights (demo talking points)
+- **Ice-blue "mission control" design** with HUD frames and provenance readouts (where each number comes from) on full-screen views.
+- **Smooth per-frame motion**: satellites glide every frame instead of jumping each tick; map-style globe controls with smooth zoom and zoom-dependent tilt.
+- **Cinematic cameras**: fly-in, drift and chase on Your Sky; lock-on and framing that follows the open panels.
+- **Realistic Earth**: sharp textures, real clouds, ocean glint, a clean graticule, streamed satellite tiles for close zoom, 3D terrain on the map.
+- **Scroll reveals and expanding panels** across the encyclopedia pages, with skeleton loaders instead of blank boxes.
+- **Fast images**: card photos load resized + WebP through an image CDN (~8x smaller), with a generated diagram as the placeholder and fallback.
+- **Respectful motion**: `prefers-reduced-motion` honoured; 3D loads after first paint so pages stay fast; the browser runs SGP4 itself if the live feed is down.
+- **Keyboard**: `⌘K`/`/` search, `F` follow/track view and `H` full view on Your Sky, `Esc` to close, arrow keys in lists.
+
+### Demo walkthrough (~5 minutes)
+1. **Home**: the live globe and next-launch countdown, then the launches-per-year histogram.
+2. **Track**: zoom the globe, click a Starlink dot, lock on, scrub the time machine.
+3. **Your Sky**: search a city, open the next pass, press `F` for the cinematic Follow, then replay a pass to show the real photo developing.
+4. **A launch**: open the latest launch's dossier and walk its flight timeline.
+5. **A rocket**: the 3D viewer (click the stages), then compare two rockets.
+6. **Intel**: today's closest approaches and reentries.
+7. **Behind the scenes**: data refreshes every 6 h by itself, Telegram alerts, a daily audit and AI auto-fix PRs (see *Automation*).
+
 ---
 
 ## Architecture
@@ -63,8 +108,7 @@ orbica/
 │   ├── api/          # Go — REST API + live WebSocket tracker (Fiber v2, pgx/v5, sgp4)
 │   ├── pipeline/     # Python — data ingestion + orbital math (LL2/CelesTrak/SNAPI)
 │   └── intel/        # Python — computed space intelligence (conjunctions, reentry, weather)
-├── web/              # Next.js 14 + TypeScript + React-Three-Fiber
-├── data/
+├── web/              # Next.js 14 + TypeScript + React-Three-Fiber + MapLibre GL├── data/
 │   ├── schemas/      # SQL migrations (auto-run by docker-compose)
 │   └── seeds/        # static seed data
 ├── .github/workflows/ # CI + the 6-hourly data sync
@@ -218,15 +262,32 @@ timeouts are 503s). Only successful responses are cached. Public freshness is
 (cd web && npx tsc --noEmit && npm run build)
 ```
 
-## Data scale targets
+## Automation (GitHub Actions)
 
-| Entity | Target |
+| Workflow | When | What it does |
+|---|---|---|
+| `sync.yml` Orbica Data Sync | every 6 h | Launches, TLEs, enrichment, news, intel; upstream outages (CelesTrak, SatNOGS) are skipped with a warning, not failures |
+| `ci.yml` CI | every push | Go tests, ruff + pytest, Next.js typecheck + build, Telegram push report |
+| `e2e.yml` | daily | Playwright smoke tests over every route (GPU-heavy 3D tests run locally) |
+| `audit.yml` / `autofix.yml` | daily | Audits data and ops logs, then opens Gemini-drafted fix PRs for review |
+| `gaps.yml` | daily | Fills missing fields from Wikidata, then verified Gemini lookups, with provenance |
+| `digest.yml` | daily | Telegram daily digest |
+| `backup.yml` | daily | Database backup, alert on failure |
+| `link-health.yml` | weekly | Checks image/source links and data freshness |
+| `enrich-weekly.yml` | weekly | ESA DISCOS enrichment |
+| `deploy-api.yml` / `deploy-watch.yml` | manual / on deploy | Go API deploy and deploy reports |
+
+Alerts go to the `@orbica_alerts_bot` Telegram bot as HTML cards; every row in the database carries audit columns (`updated_by`, source, source URL, run link), and ops logs are kept for 7 days.
+
+## Data scale (Nov 2026)
+
+| Entity | Count |
 |---|---|
-| Launch events (1957→now) | 7,500+ |
-| Satellites cataloged | 19,000+ |
-| Active satellites (live tracked) | ~10,000 |
-| Rocket vehicles | 500+ |
-| Agencies | 70+ |
+| Launch events (1957→now) | ~8,150 |
+| Objects catalogued | ~28,200 |
+| Active (live tracked) | ~20,400 |
+| Rocket vehicles | 530+ |
+| Agencies | 350 |
 | Years covered | 1957–2026 |
 
 See [docs/PLAN.md](docs/PLAN.md) for the full build plan and phase breakdown.

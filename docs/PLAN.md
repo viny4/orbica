@@ -6,7 +6,41 @@
 
 ---
 
-## TECH STACK (Final)
+## STATUS — November 2026
+
+The original plan below (June 2026) is kept for reference. This section is the source of truth for what actually shipped and what changed. Live at **orbica.space**.
+
+### Shipped
+| Area | Delivered |
+|---|---|
+| Data | ~8,150 launches, ~28,200 objects (~20,400 active), 530+ rockets, 350 agencies. LL2, CelesTrak (OMM), Space-Track SATCAT, SNAPI news, SatNOGS radio, NOAA Kp, ESA DISCOS, Wikidata. Flight timelines, boosters/landings, schedule history, licensed Wikimedia photos with provenance, audit columns on every row. |
+| Encyclopedia pages | Home, timeline (year stories + interactive chart), on-this-day, agencies, rockets, compare, satellites, constellations, launch sites, launches/upcoming, failures, search (`⌘K`). Launch, satellite and rocket pages are mission dossiers. |
+| 3D / live | `/track` full-screen HUD with ~16k satellites (smooth per-frame SGP4, lock-on, footprint, telemetry, time machine); `/iss` with the real ISS model; procedural 3D rockets with clickable stages and launch-sequence playback; real 3D satellite models; sharp Earth with clouds, ocean glint, streamed close-zoom tiles. |
+| Your Sky (`/sky`) | Passes over your location on MapLibre: cinematic Follow/chase cameras, 3D terrain, atmosphere and haze, the real photo each pass took, time-lapse since 2016, share links with OG photo previews. |
+| Intel | Conjunctions (screened 8 h ahead), reentry watch, space weather. |
+| UI | Ice-blue "mission control" redesign, HUD frames + provenance readouts, scroll reveals, skeletons, reduced-motion support, resized WebP images via an image CDN. |
+| Ops | 6-hourly sync, CI, daily E2E, daily audit + Gemini auto-fix PRs, data-gap filler, backups, weekly link health, Telegram alerts/digest, launch reminders (pg_cron), 7-day ops log. |
+
+### Changed from the original plan
+| Planned | What we did instead | Why |
+|---|---|---|
+| Go API as the only backend, GraphQL (gqlgen) | Supabase PostgREST `api_*` RPCs are primary; Go REST API is the fallback/local backend; no GraphQL | No server to wake on free tiers; the site stays up when the API host is down |
+| AWS (RDS, MSK, CloudFront), Kubernetes, ArgoCD | Cloudflare Pages + Supabase Postgres; Render API suspended | Free-tier hosting |
+| Airflow DAGs, Kafka | GitHub Actions cron (`sync.yml` every 6 h) | Simpler, free, enough for the data volume |
+| Elasticsearch | Postgres `pg_trgm` trigram search | 1–7 ms searches without another service |
+| TimescaleDB for TLE history | Plain Postgres, latest TLE per object + notable-satellite history | Kept the database inside the free 500 MB |
+| CesiumJS globe | three.js / React-Three-Fiber globe + MapLibre for Your Sky | Lighter bundle, full control of visuals |
+| Go WebSocket as the only live feed | WebSocket when available, otherwise the browser runs SGP4 itself | Works with the API suspended |
+| Prometheus/Grafana | Telegram alerts, ops logs, daily audit, `api_sync_status()` | No infra to run |
+
+### Next (from [ui-v2-plan.md](ui-v2-plan.md))
+- `/track` live briefing loop + Manual drawer; ISS live commentary; Intel "situation room".
+- Timeline history playback; home "today's briefing".
+- `/stats` leaderboards (planned in Phase 5, not built yet).
+
+---
+
+## TECH STACK (Original plan, June 2026)
 
 ### Backend
 | Service | Language | Framework | Role |
