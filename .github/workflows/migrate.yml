@@ -1,0 +1,40 @@
+name: Apply migration
+
+# Manual: apply ONE file from data/schemas to production in a single
+# transaction and record it in schema_migrations. (`migrate.go up` can't be
+# used on prod: its schema_migrations is missing older files, so it would
+# re-apply them.) Refuses to re-apply a file that's already recorded.
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: "File in data/schemas, e.g. 43_admin_analytics.sql"
+        required: true
+
+concurrency:
+  group: migrate
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Apply
+        env:
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+          FILE: ${{ inputs.file }}
+        run: |
+          set -euo pipefail
+          case "$FILE" in
+            */*|*..*|"") echo "::error::give a bare file name from data/schemas"; exit 1 ;;
+          esac
+          path="data/schemas/$FILE"
+          test -f "$path" || { echo "::error::$path not found"; exit 1; }
+          done=$(psql "$POSTGRES_URL" -Atc "SELECT count(*) FROM schema_migrations WHERE filename = '$FILE'")
+          if [ "$done" != "0" ]; then echo "::error::$FILE is already applied"; exit 1; fi
+          psql "$POSTGRES_URL" -v ON_ERROR_STOP=1 --single-transaction \
+            -f "$path" \
+            -c "INSERT INTO schema_migrations (filename) VALUES ('$FILE')"
+          echo "applied $FILE"
