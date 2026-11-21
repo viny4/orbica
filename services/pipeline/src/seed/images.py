@@ -295,6 +295,42 @@ def run(limit: int = 200, dry_run: bool = False, ai: bool = False) -> tuple[int,
     return found, len(todo)
 
 
+CURATED = __import__("pathlib").Path(__file__).resolve().parents[4] / "data" / "seeds" / "rocket_images_curated.json"
+
+
+def apply_curated(dry_run: bool = False) -> int:
+    """Hand-picked, licence-checked Wikimedia Commons photos for rockets every
+    automatic search missed (data/seeds/rocket_images_curated.json). kind
+    'exact' is a photo of that rocket; 'fallback' is a close stand-in the
+    automatic search may still upgrade. Fill-only."""
+    import json
+
+    from src.db.pool import cursor
+
+    if not CURATED.exists():
+        return 0
+    done = 0
+    for item in json.loads(CURATED.read_text()):
+        kind = "photo" if item["kind"] == "exact" else "fallback"
+        with cursor() as cur:
+            cur.execute("SELECT id FROM rocket_vehicles WHERE name = %s AND coalesce(image_url, '') = ''", (item["name"],))
+            ids = [r["id"] for r in cur.fetchall()]
+            for rid in ids:
+                done += 1
+                log.info("rocket %s ← curated %s (%s)", item["name"], item["kind"], item["license"])
+                if dry_run:
+                    continue
+                cur.execute(
+                    """INSERT INTO entity_images (entity_type, entity_id, kind, url, source, source_url, credit, license, match_note)
+                       VALUES ('rocket', %s, %s, %s, 'Wikimedia Commons (curated)', %s, %s, %s, %s)
+                       ON CONFLICT (entity_type, entity_id) DO NOTHING""",
+                    (rid, kind, item["url"], item["page"], item["credit"] or None, item["license"], item["note"]),
+                )
+                cur.execute("UPDATE rocket_vehicles SET image_url = %s WHERE id = %s AND coalesce(image_url, '') = ''", (item["url"], rid))
+    log.info("curated images: %d filled", done)
+    return done
+
+
 def fill_fallbacks(dry_run: bool = False) -> dict[str, Any]:
     """Stand-in photos for rockets the exact search can't illustrate, best first:
       1. a photo of one of this rocket's own launches (it IS this rocket);
@@ -304,6 +340,7 @@ def fill_fallbacks(dry_run: bool = False) -> dict[str, Any]:
     replaces it when found. Fill-only: never touches a rocket with a photo."""
     from src.db.pool import cursor
 
+    curated = apply_curated(dry_run)  # hand-picked photos beat any stand-in
     counts = {"launch": 0, "family": 0, "family-page": 0}
     with cursor() as cur:
         cur.execute(
@@ -364,7 +401,7 @@ def fill_fallbacks(dry_run: bool = False) -> dict[str, Any]:
                             (img["url"], row["id"]))
     total = sum(counts.values())
     log.info("fallback images: %d of %d filled %s", total, len(todo), counts)
-    return {"updated": total, "details": {**counts, "missing_before": len(todo)}}
+    return {"updated": total + curated, "details": {**counts, "curated": curated, "missing_before": len(todo)}}
 
 
 def main(argv: list[str] | None = None) -> int:
