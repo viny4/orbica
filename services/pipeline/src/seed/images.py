@@ -331,6 +331,83 @@ def apply_curated(dry_run: bool = False) -> int:
     return done
 
 
+WIKIDATA = "https://www.wikidata.org/w/api.php"
+# Commons logo files for agencies Wikidata can't match by name (subsidiaries
+# whose parent's logo is the right one, or a differently named Wikidata item).
+CURATED_LOGOS = {
+    "Lockheed Space Operations Company": "Lockheed Martin logo (2011–2022).svg",
+    "Lockheed Martin Space Operations": "Lockheed Martin logo (2011–2022).svg",
+    "Israel Aerospace Industries": "Iai mlm logo.jpg",
+    "Antrix Corporation Limited": "Antrix Corporation.svg",
+}
+
+
+def _commons_path(filename: str) -> str:
+    from urllib.parse import quote
+    return f"https://commons.wikimedia.org/wiki/Special:FilePath/{quote(filename.replace(' ', '_'))}?width=512"
+
+
+def _wd_logo(client: httpx.Client, name: str) -> tuple[str, str] | None:
+    """(Commons file, how) from Wikidata: the item whose label or alias is
+    exactly `name`, its logo (P154), else its official successor's (P1366)."""
+    def claims(q: str, p: str) -> list[dict[str, Any]]:
+        return client.get(WIKIDATA, params={"action": "wbgetclaims", "entity": q, "property": p, "format": "json"}).json().get("claims", {}).get(p, [])
+
+    found = client.get(WIKIDATA, params={"action": "wbsearchentities", "search": name, "language": "en", "limit": 5, "format": "json"}).json()
+    for e in found.get("search", []):
+        names = [e.get("label", "").lower(), *(a.lower() for a in e.get("aliases", []))]
+        if name.lower() not in names:
+            continue
+        logo = claims(e["id"], "P154")
+        if logo:
+            return logo[0]["mainsnak"]["datavalue"]["value"], f"Wikidata {e['id']} logo"
+        for succ in claims(e["id"], "P1366")[:1]:
+            q2 = succ["mainsnak"].get("datavalue", {}).get("value", {}).get("id")
+            logo = claims(q2, "P154") if q2 else []
+            if logo:
+                return logo[0]["mainsnak"]["datavalue"]["value"], f"logo of successor {q2} (Wikidata {e['id']})"
+        return None
+    return None
+
+
+def fill_agency_logos(dry_run: bool = False) -> tuple[int, int, dict]:
+    """Logos for launching agencies still without one: hand-picked Commons file,
+    else Wikidata (own logo, then official successor's). Fill-only."""
+    from src.db.pool import cursor
+
+    with cursor() as cur:
+        cur.execute("""SELECT id, name FROM agencies a WHERE coalesce(logo_url, '') = ''
+                         AND EXISTS (SELECT 1 FROM launch_events l WHERE l.agency_id = a.id)""")
+        todo = cur.fetchall()
+    filled = []
+    with httpx.Client(headers=HEADERS, timeout=20, follow_redirects=True) as client:
+        for row in todo:
+            try:
+                hit = (CURATED_LOGOS[row["name"]], "hand-picked") if row["name"] in CURATED_LOGOS else _wd_logo(client, row["name"])
+            except Exception as e:  # noqa: BLE001 - one bad lookup doesn't stop the run
+                log.warning("agency %s: Wikidata lookup failed (%s)", row["name"], type(e).__name__)
+                hit = None
+            time.sleep(0.3)
+            if not hit:
+                continue
+            file, how = hit
+            url = _commons_path(file)
+            filled.append(row["name"])
+            log.info("agency %s ← %s (%s)", row["name"], file, how)
+            if dry_run:
+                continue
+            with cursor() as cur:
+                cur.execute(
+                    """INSERT INTO entity_images (entity_type, entity_id, kind, url, source, source_url, match_note)
+                       VALUES ('agency', %s, 'logo', %s, 'Wikimedia Commons via Wikidata', %s, %s)
+                       ON CONFLICT (entity_type, entity_id) DO NOTHING""",
+                    (row["id"], url, f"https://commons.wikimedia.org/wiki/File:{file.replace(' ', '_')}", how),
+                )
+                cur.execute("UPDATE agencies SET logo_url = %s WHERE id = %s AND coalesce(logo_url, '') = ''", (url, row["id"]))
+    log.info("agency logos: %d of %d filled", len(filled), len(todo))
+    return 0, len(filled), {"filled": filled, "missing_before": len(todo)}
+
+
 def fill_fallbacks(dry_run: bool = False) -> dict[str, Any]:
     """Stand-in photos for rockets the exact search can't illustrate, best first:
       1. a photo of one of this rocket's own launches (it IS this rocket);
@@ -415,6 +492,7 @@ def main(argv: list[str] | None = None) -> int:
     run(a.limit, a.dry_run, a.ai)
     if a.fallbacks:
         fill_fallbacks(a.dry_run)
+        fill_agency_logos(a.dry_run)
     return 0
 
 

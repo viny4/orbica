@@ -81,6 +81,7 @@ _STEP_SOURCE = {
     "satcat-fill": "CelesTrak SATCAT",
     "transmitters": "SatNOGS",
     "tle-history": "CelesTrak",
+    "tle-missing": "Space-Track",
     "wikidata-images": "Wikidata",
 }
 
@@ -187,6 +188,9 @@ def main() -> int:
     # Retention: the API only reads the newest TLE per satellite, so drop the
     # rest. Without this every sync appends ~16k rows forever (it once reached
     # 1.5M rows / 377 MB and filled the Neon free tier).
+    # objects outside the CelesTrak groups: newest orbit from Space-Track
+    # (or 'decayed' if it has re-entered), so none sit at stale positions
+    _step("tle-missing", satellites_seed.fill_missing_tles)
     _step("prune-tle", satellites_seed.prune_tle_snapshots)
 
     # Space-Track SATCAT: decay dates, RCS size class, and the COSPAR designator +
@@ -201,6 +205,8 @@ def main() -> int:
     _step("satellite-slugs", satellites_seed.fill_missing_slugs)
     # Tie satellites back to their launch by COSPAR group (one launch per group).
     _step("link-launches", link_launches.link)
+    # launches LL2 deleted/re-listed would otherwise stay 'upcoming' forever
+    _step("overdue-upcoming", link_launches.resolve_overdue_upcoming)
     # Fill constellation specs + pad operators, refresh news, rebuild summary.
     _step("constellation-specs", satellites_seed.derive_constellation_specs)
     # Derive operator/description/constellation/etc. from data we already hold.
@@ -222,6 +228,7 @@ def main() -> int:
     # rockets still without a photo: their own launch photo, else a family
     # photo, marked as a stand-in so the exact search keeps trying
     _step("rocket-image-fallbacks", images.fill_fallbacks)
+    _step("agency-logos", images.fill_agency_logos)
     critical_ok &= _step("news", articles.ingest)
     _step("year-summary", refresh_year_summary)
 

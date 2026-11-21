@@ -245,6 +245,59 @@ def fill_missing_slugs() -> int:
     return filled
 
 
+def fill_missing_tles(stale_days: int = 7) -> tuple[int, int, dict]:
+    """In-orbit objects the CelesTrak groups don't cover (dead satellites, old
+    payloads) had no orbit data, or only an old one. Fetch their newest element
+    set from Space-Track in bulk; objects Space-Track says re-entered become
+    'decayed'. Skips quietly without Space-Track credentials."""
+    from src.clients.spacetrack import SpaceTrackClient
+    from src.config import settings
+
+    if not settings.space_track_user or not settings.space_track_pass:
+        return 0, 0, {"skipped": "no Space-Track credentials"}
+    with cursor() as cur:
+        cur.execute(
+            """SELECT s.id, s.norad_id FROM satellites s
+                WHERE s.status = 'active' AND s.norad_id IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM tle_snapshots t WHERE t.satellite_id = s.id
+                                  AND t.captured_at > now() - make_interval(days => %s))""",
+            [stale_days],
+        )
+        todo = {r["norad_id"]: str(r["id"]) for r in cur.fetchall()}
+    if not todo:
+        return 0, 0, {"stale": 0}
+    with SpaceTrackClient() as st:
+        rows = st.gp(sorted(todo))
+
+    captured = datetime.now(timezone.utc)
+    tle_rows, decayed = [], []
+    for r in rows:
+        try:
+            sat_id = todo.get(int(r.get("NORAD_CAT_ID")))
+        except (TypeError, ValueError):
+            continue
+        if not sat_id:
+            continue
+        if r.get("DECAY_DATE"):
+            decayed.append((r["DECAY_DATE"][:10], sat_id))
+        elif r.get("TLE_LINE1") and r.get("TLE_LINE2"):
+            tle_rows.append((sat_id, captured, r["TLE_LINE1"], r["TLE_LINE2"], "space-track", sat_id, r["TLE_LINE1"]))
+    with cursor() as cur:
+        cur.executemany(
+            """INSERT INTO tle_snapshots (satellite_id, captured_at, tle_line1, tle_line2, source)
+               SELECT %s, %s, %s, %s, %s
+               WHERE NOT EXISTS (SELECT 1 FROM tle_snapshots t WHERE t.satellite_id = %s AND t.tle_line1 = %s)""",
+            tle_rows,
+        )
+        cur.executemany(
+            "UPDATE satellites SET status = 'decayed', reentry_date = COALESCE(reentry_date, %s::date) WHERE id = %s",
+            decayed,
+        )
+    log.info("missing TLEs: %d stale, %d element sets stored, %d marked decayed, %d unknown to Space-Track",
+             len(todo), len(tle_rows), len(decayed), len(todo) - len(tle_rows) - len(decayed))
+    return 0, len(tle_rows) + len(decayed), {"stale": len(todo), "tles": len(tle_rows), "decayed": len(decayed)}
+
+
 def prune_tle_snapshots(days: int = 1) -> int:
     """Drop TLE snapshots older than `days`, but always keep each satellite's
     newest snapshot — otherwise a satellite that stopped appearing in the

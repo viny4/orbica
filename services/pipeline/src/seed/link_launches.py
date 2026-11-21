@@ -32,6 +32,53 @@ def prefix(cospar: str | None) -> str | None:
     return m.group(1) if m else None
 
 
+def resolve_overdue_upcoming(limit: int = 5) -> tuple[int, int, dict]:
+    """Launches still 'upcoming' 2+ days after their time. Usually LL2 deleted
+    the record and re-listed the launch under a new id (the new one arrives via
+    the normal sync), so ours is an orphan nobody updates. Re-check each with
+    LL2: 404 -> delete the orphan (only if no satellite points at it); found ->
+    take its current outcome and time. `limit` keeps us inside LL2's free tier."""
+    import httpx
+
+    from src.clients.ll2 import LL2Client
+    from src.seed.mappers import _OUTCOME
+
+    with cursor() as cur:
+        cur.execute(
+            """SELECT id, name, ll2_uuid FROM launch_events
+                WHERE outcome = 'upcoming' AND launch_time < now() - interval '2 days' AND ll2_uuid IS NOT NULL
+                ORDER BY launch_time LIMIT %s""",
+            [limit],
+        )
+        todo = cur.fetchall()
+    deleted, updated = [], []
+    with LL2Client() as ll2:
+        for row in todo:
+            try:
+                data = ll2._get(f"{ll2.base_url}/launches/{row['ll2_uuid']}/", {"mode": "list"})
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code != 404:
+                    raise
+                with cursor() as cur:
+                    cur.execute(
+                        """DELETE FROM launch_events l WHERE l.id = %s
+                            AND NOT EXISTS (SELECT 1 FROM satellites s WHERE s.launch_event_id = l.id)""",
+                        [row["id"]],
+                    )
+                    if cur.rowcount:
+                        deleted.append(row["name"])
+                continue
+            outcome = _OUTCOME.get(((data.get("status") or {}).get("abbrev")) or "", "unknown")
+            with cursor() as cur:
+                cur.execute(
+                    "UPDATE launch_events SET outcome = %s, launch_time = COALESCE(%s::timestamptz, launch_time) WHERE id = %s",
+                    [outcome, data.get("net"), row["id"]],
+                )
+            updated.append(f"{row['name']} -> {outcome}")
+    log.info("overdue upcoming: %d checked, deleted %s, updated %s", len(todo), deleted, updated)
+    return 0, len(deleted) + len(updated), {"deleted": deleted, "updated": updated}
+
+
 def link() -> tuple[int, int]:
     with cursor() as cur:
         cur.execute("""

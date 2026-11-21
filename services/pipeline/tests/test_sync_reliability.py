@@ -133,6 +133,8 @@ def _run_refresh(monkeypatch, failures: dict[str, Exception]):
         # steps added later; unstubbed they hit the network and the database
         (satellites_seed, "fill_missing_slugs"), (extras, "sync_ll2_extras"), (extras, "sync_transmitters"),
         (extras, "sync_kp_forecast"), (extras, "snapshot_notable_tles"), (images, "run"),
+        (images, "fill_fallbacks"), (images, "fill_agency_logos"), (satellites_seed, "fill_missing_tles"),
+        (link_launches, "resolve_overdue_upcoming"),
     ]:
         monkeypatch.setattr(mod, fn, lambda *a, **k: 0)
     refresh.main()

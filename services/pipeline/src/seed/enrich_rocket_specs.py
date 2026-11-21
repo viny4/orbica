@@ -122,6 +122,33 @@ def enrich() -> dict:
                 fam_filled += cur.rowcount
         log.info("%-14s filled %d", "family-prop", fam_filled)
         total += fam_filled
+
+        # Size for variants LL2 has no dimensions for (Atlas E/OIS, Titan 24B…):
+        # borrow height + diameter from the closest-named sibling in the same
+        # family that has both, so the 3D model is the right shape, not a
+        # generic guess. Recorded in field_provenance as a family estimate.
+        cur.execute(
+            """
+            WITH pick AS (
+              SELECT DISTINCT ON (r.id) r.id, s.id AS src_id, s.name AS src_name,
+                     coalesce(r.height_m, s.height_m) AS h, coalesce(r.diameter_m, s.diameter_m) AS d
+                FROM rocket_vehicles r
+                JOIN rocket_vehicles s ON s.family_id = r.family_id AND s.id <> r.id
+                     AND s.height_m IS NOT NULL AND s.diameter_m IS NOT NULL
+               WHERE r.height_m IS NULL OR r.diameter_m IS NULL
+               ORDER BY r.id, similarity(r.name, s.name) DESC, s.total_launches DESC NULLS LAST
+            ), upd AS (
+              UPDATE rocket_vehicles r SET height_m = p.h, diameter_m = p.d
+                FROM pick p WHERE r.id = p.id
+              RETURNING r.id, p.src_name, p.h, p.d
+            )
+            INSERT INTO field_provenance (entity_type, entity_id, field, value, method, source)
+            SELECT 'rocket', id, 'height_m', h::text || ' / ' || d::text, 'family-estimate', 'sibling: ' || src_name FROM upd
+            ON CONFLICT (entity_type, entity_id, field) DO NOTHING
+            """
+        )
+        log.info("%-14s filled %d", "family-size", cur.rowcount)
+        total += cur.rowcount
     return {"updated": total}
 
 

@@ -43,6 +43,24 @@ class SpaceTrackClient:
         self._authed = True
         log.info("Space-Track login OK")
 
+    def gp(self, norad_ids: list[int], batch: int = 500) -> list[dict]:
+        """Newest element set (GP class) for specific objects, in bulk: one
+        query per `batch` ids. Each row has NORAD_CAT_ID, TLE_LINE0..2, EPOCH
+        and DECAY_DATE (set once the object has re-entered)."""
+        if not self._authed:
+            self.login()
+        rows: list[dict] = []
+        for i in range(0, len(norad_ids), batch):
+            ids = ",".join(str(n) for n in norad_ids[i:i + batch])
+            r = self._c.get(f"{BASE}/basicspacedata/query/class/gp/NORAD_CAT_ID/{ids}/format/json")
+            r.raise_for_status()
+            rows.extend(r.json())
+            if i + batch < len(norad_ids):
+                import time
+                time.sleep(3)  # stay far below 30 requests/min
+        log.info("Space-Track GP: %d element sets for %d ids", len(rows), len(norad_ids))
+        return rows
+
     def satcat(self) -> list[dict]:
         """The full satellite catalogue: NORAD id, decay date, RCS size, etc.
 
