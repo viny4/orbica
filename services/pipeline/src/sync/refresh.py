@@ -162,10 +162,18 @@ def main() -> int:
 
     def seed_tle(group: str):
         nonlocal celestrak_down
+        # CelesTrak outages (5xx), rate-limit blocks (403/429) and connection
+        # errors are upstream problems: skip with a warning and keep the
+        # existing orbits instead of failing the whole run.
         try:
             return satellites_seed.seed_group(group)
-        except httpx.TransportError:
+        except httpx.TransportError as exc:
             celestrak_down = True
+            raise UpstreamUnavailable(f"CelesTrak unreachable: {exc}") from exc
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            if code in (403, 429) or code >= 500:
+                raise UpstreamUnavailable(f"CelesTrak HTTP {code}") from exc
             raise
 
     critical_ok &= _step("tle-active", seed_tle, "active")

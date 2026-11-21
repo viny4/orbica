@@ -112,6 +112,21 @@ def enrich() -> dict:
         log.info("description     filled %d", cur.rowcount)
         total += cur.rowcount
 
+        # 5) rocket bodies have no photo of their own: show the rocket they
+        # flew on (satellite -> launch -> rocket photo). Fill-only.
+        cur.execute(
+            """
+            UPDATE satellites s SET image_url = rv.image_url
+            FROM launch_events le JOIN rocket_vehicles rv ON rv.id = le.rocket_id
+            WHERE le.id = s.launch_event_id
+              AND s.object_type IN ('R/B', 'ROCKET BODY')
+              AND (s.image_url IS NULL OR s.image_url = '')
+              AND rv.image_url IS NOT NULL AND rv.image_url <> ''
+            """
+        )
+        log.info("rocket-body img filled %d", cur.rowcount)
+        total += cur.rowcount
+
     return {"updated": total}
 
 
