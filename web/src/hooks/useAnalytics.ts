@@ -13,6 +13,7 @@ export type OrbicaEvent =
   | 'satellite_view'
   | 'rocket_view'
   | 'search'
+  | 'page_exit'
   | 'login'
   | 'logout';
 
@@ -75,6 +76,87 @@ function getSessionIds() {
   return { sessionId, anonId };
 }
 
+// ── Tracking v3 ─────────────────────────────────────────────────────────
+// Events go to our own /api/t edge endpoint, which adds Cloudflare's network
+// facts and the database scores each hit for bots. If that endpoint isn't set
+// up (503) or fails, we fall back to the anon RPC for the rest of the visit.
+let v3Down = false;
+
+// Cheap automation hints, read once per event. Never fingerprinting: no
+// canvas, fonts or audio probes — just flags the browser already exposes.
+function botSignals(): Record<string, unknown> {
+  const nav = navigator as Navigator & { webdriver?: boolean };
+  const ua = nav.userAgent || '';
+  const chromeUA = /Chrome\//.test(ua) && !/Edg\/|OPR\//.test(ua);
+  return {
+    webdriver: nav.webdriver === true,
+    headless:
+      /HeadlessChrome|PhantomJS|Electron\/(?!.*Chrome)/.test(ua) ||
+      (chromeUA && !('chrome' in window)) ||
+      (nav.languages?.length ?? 1) === 0,
+    plugins: nav.plugins?.length ?? null,
+    cores: nav.hardwareConcurrency ?? null,
+    langs: nav.languages?.length ?? null,
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone || null,
+    viewport: `${window.innerWidth}x${window.innerHeight}`,
+    dpr: window.devicePixelRatio || 1,
+  };
+}
+
+// Per-page interaction counters for the page_exit event. Real people move,
+// scroll, tap or type; scrapers that render the page usually do none of it.
+const act = { moves: 0, clicks: 0, keys: 0, scrolls: 0, touches: 0, start: 0, visibleMs: 0, visibleSince: 0 };
+let actBound = false;
+function bindActivity() {
+  if (actBound || typeof window === 'undefined') return;
+  actBound = true;
+  let lastMove = 0;
+  window.addEventListener('mousemove', () => {
+    const t = Date.now();
+    if (t - lastMove > 100) { act.moves++; lastMove = t; } // throttled: count gestures, not pixels
+  }, { passive: true });
+  window.addEventListener('pointerdown', () => act.clicks++, { passive: true });
+  window.addEventListener('keydown', () => act.keys++, { passive: true });
+  window.addEventListener('scroll', () => act.scrolls++, { passive: true });
+  window.addEventListener('touchstart', () => act.touches++, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      if (act.visibleSince) act.visibleMs += Date.now() - act.visibleSince;
+      act.visibleSince = 0;
+      sendExit();
+    } else {
+      act.visibleSince = Date.now();
+    }
+  });
+  window.addEventListener('pagehide', () => sendExit());
+}
+function resetActivity() {
+  const t = Date.now();
+  Object.assign(act, { moves: 0, clicks: 0, keys: 0, scrolls: 0, touches: 0, start: t, visibleMs: 0, visibleSince: document.visibilityState === 'visible' ? t : 0 });
+}
+let exitSentFor = '';
+let lastBase: AnalyticsPayload | null = null;
+function sendExit() {
+  if (!lastBase || v3Down || exitSentFor === lastBase.path + act.start) return;
+  exitSentFor = lastBase.path + act.start;
+  const visible = act.visibleMs + (act.visibleSince ? Date.now() - act.visibleSince : 0);
+  const body = JSON.stringify({
+    ...lastBase,
+    event_type: 'page_exit',
+    payload: undefined,
+    signals: {
+      ...botSignals(),
+      moves: act.moves, clicks: act.clicks, keys: act.keys, scrolls: act.scrolls, touches: act.touches,
+      active_ms: Date.now() - act.start, visible_ms: visible,
+      interactions: act.moves + act.clicks + act.keys + act.scrolls + act.touches,
+    },
+  });
+  // sendBeacon survives the page unloading; it posts text/plain.
+  if (!navigator.sendBeacon?.('/api/t', body)) {
+    fetch('/api/t', { method: 'POST', body, keepalive: true }).catch(() => {});
+  }
+}
+
 // Send one event (fire-and-forget). Usable outside React, e.g. search boxes.
 export async function sendEvent(eventType: OrbicaEvent, payload?: any): Promise<void> {
   if (typeof window === 'undefined') return;
@@ -83,7 +165,7 @@ export async function sendEvent(eventType: OrbicaEvent, payload?: any): Promise<
 
   try {
     const { sessionId, anonId } = getSessionIds();
-    
+
     // Loaded at send time, not with the page: ua-parser-js is ~13 kB gzip
     // and every route used to ship it in the root layout bundle.
     const { UAParser } = await import('ua-parser-js');
@@ -104,23 +186,37 @@ export async function sendEvent(eventType: OrbicaEvent, payload?: any): Promise<
       device: deviceObj.type || 'desktop',
       screen_resolution: `${window.screen.width}x${window.screen.height}`,
     };
+    if (eventType === 'page_view') {
+      lastBase = eventData;
+      resetActivity();
+    }
 
-    // Fire-and-forget; never block the UI.
-    const sent = viaRpc
-      ? sendTrackEvent({ ...eventData })
-      : fetch(`${ANALYTICS_URL}/track`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(eventData),
-          keepalive: true,
-        });
-    await sent.catch(() => {
-      // Swallow network errors — analytics must never surface to users.
-    });
+    if (!viaRpc) {
+      await fetch(`${ANALYTICS_URL}/track`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(eventData),
+        keepalive: true,
+      }).catch(() => {});
+      return;
+    }
+
+    if (!v3Down) {
+      const res = await fetch('/api/t', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...eventData, signals: botSignals() }),
+        keepalive: true,
+      }).catch(() => null);
+      if (res && res.ok) return;
+      v3Down = true; // not configured or failing: use the old path from now on
+    }
+    // Swallow network errors — analytics must never surface to users.
+    await sendTrackEvent({ ...eventData }).catch(() => {});
   } catch {
     // Ignore — tracking is best-effort.
   }
-    }
+}
 
 export function useAnalytics() {
   const pathname = usePathname();
@@ -139,6 +235,8 @@ export function useAnalytics() {
     if (window.__orbica_analytics_init === pathname) return;
     window.__orbica_analytics_init = pathname;
 
+    sendExit(); // leaving the previous page (client-side navigation)
+    bindActivity();
     trackEvent('page_view');
   }, [pathname, trackEvent]);
 
