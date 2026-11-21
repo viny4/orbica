@@ -178,3 +178,17 @@ export async function rpcFetch(
     t.done();
   }
 }
+
+/**
+ * Page-view/interaction ingest via the api_track_event RPC (POST; the only
+ * write the anon key can make). Fire-and-forget: `keepalive` lets the request
+ * finish if the page is unloading, and failures are the caller's to swallow.
+ */
+export function sendTrackEvent(event: Record<string, unknown>): Promise<Response> {
+  return fetch(`${SUPABASE_URL}/rest/v1/rpc/api_track_event`, {
+    method: "POST",
+    headers: { apikey: ANON, Authorization: `Bearer ${ANON}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ p: event }),
+    keepalive: true,
+  });
+}
