@@ -149,7 +149,11 @@ def test_celestrak_403_still_tries_other_groups(monkeypatch):
     # 403 is per-file: on 2026-10-23 only active/starlink were refused.
     fetched, logged = _run_refresh(monkeypatch, {"active": _status_error(403), "starlink": _status_error(403)})
     assert "kuiper" in fetched
-    assert not any(status == "skipped" for _, status in logged)
+    # the refused files are skipped as an upstream problem, not failures
+    assert ("tle-active", "skipped") in logged
+    assert ("tle-starlink", "skipped") in logged
+    assert ("tle-kuiper", "skipped") not in logged
+    assert not any(status == "failure" for name, status in logged if name.startswith("tle-"))
 
 
 def test_omm_renders_six_digit_norad_as_alpha5():
