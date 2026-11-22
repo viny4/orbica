@@ -111,29 +111,53 @@ def perigee_km(l2: str) -> float:
 
 # ── sections ────────────────────────────────────────────────────────────────
 
+# Placeholders and gaps we checked by hand (Wikipedia / Wikidata: no reliable
+# photo or logo exists). They are not problems, so the daily audit only reports
+# new gaps. Remove a name here once it gets an image or logo.
+PLACEHOLDER_ROCKETS = {"Unknown Launch Vehicle"}
+KNOWN_NO_PHOTO = {"SS-520-4", "SS-520-5", "OS-M1"}
+KNOWN_NO_LOGO = {
+    "Production Corporation Polyot", "Sea Launch", "ExPace",
+    "Institute of Space and Astronautical Science", "ISC Kosmotras",
+    "Seventh Ministry of Machine Building Industry", "Eurockot Launch Services",
+    "Ministry of Aerospace Industry", "Ministry of Space Industry", "Israeli Space Agency",
+    "Science and Engineering Research Council", "European Space Research Organisation",
+    "Starsem SA", "European Launcher Development Organisation", "Makeyev Rocket Design Bureau",
+    "Royal Aircraft Establishment", "Weapons Research Establishment", "OneSpace",
+    "Convair", "Space Services Inc.", "Unknown",
+}
+
+
 def check_content(cur) -> Section:
     s = Section("Content")
-    cur.execute("""SELECT
-        count(*) FILTER (WHERE image_url IS NULL OR image_url = '') AS no_img,
-        count(*) FILTER (WHERE description IS NULL OR description = '') AS no_desc,
-        count(*) AS total,
-        array_agg(name ORDER BY total_launches DESC NULLS LAST) FILTER (WHERE (image_url IS NULL OR image_url = '') AND total_launches > 0) AS flown_no_img
-      FROM rocket_vehicles""")
-    r = cur.fetchone()
-    cur.execute("""SELECT count(*) FILTER (WHERE logo_url IS NULL OR logo_url = '') AS no_logo, count(*) AS total
-                     FROM agencies a WHERE EXISTS (SELECT 1 FROM launch_events l WHERE l.agency_id = a.id)""")
-    a = cur.fetchone()
+    cur.execute("""SELECT name, image_url, description, total_launches FROM rocket_vehicles
+                    WHERE name <> ALL(%s)""", (sorted(PLACEHOLDER_ROCKETS),))
+    rockets = cur.fetchall()
+    cur.execute("""SELECT a.name, a.logo_url FROM agencies a
+                    WHERE EXISTS (SELECT 1 FROM launch_events l WHERE l.agency_id = a.id)""")
+    agencies = cur.fetchall()
     cur.execute("""SELECT count(*) AS n FROM launch_events
                     WHERE outcome = 'upcoming' AND launch_time < now() + interval '7 days'
                       AND (mission_description IS NULL OR mission_description = '')""")
     m = cur.fetchone()
-    s.summary = (f"rockets: {r['total'] - r['no_img']}/{r['total']} with photo, {r['total'] - r['no_desc']}/{r['total']} described; "
-                 f"agencies that launch: {a['total'] - a['no_logo']}/{a['total']} with logo")
-    flown = r["flown_no_img"] or []
+
+    no_img = [r for r in rockets if not r["image_url"]]
+    no_desc = [r for r in rockets if not r["description"]]
+    no_logo = [a for a in agencies if not a["logo_url"]]
+    flown = [r["name"] for r in sorted(no_img, key=lambda r: -(r["total_launches"] or 0))
+             if (r["total_launches"] or 0) > 0 and r["name"] not in KNOWN_NO_PHOTO]
+    new_logo = [a["name"] for a in no_logo if a["name"] not in KNOWN_NO_LOGO]
+    known = len(no_img) - len([r for r in no_img if r["name"] not in KNOWN_NO_PHOTO]) + \
+        len(no_logo) - len(new_logo)
+
+    s.summary = (f"rockets: {len(rockets) - len(no_img)}/{len(rockets)} with photo, "
+                 f"{len(rockets) - len(no_desc)}/{len(rockets)} described; "
+                 f"agencies that launch: {len(agencies) - len(no_logo)}/{len(agencies)} with logo"
+                 f" ({known} known gaps not reported)")
     if flown:
         s.problems.append(f"{len(flown)} rockets that have flown have no photo, e.g. {', '.join(flown[:5])}")
-    if a["no_logo"]:
-        s.problems.append(f"{a['no_logo']} launching agencies have no logo")
+    if new_logo:
+        s.problems.append(f"{len(new_logo)} launching agencies have no logo, e.g. {', '.join(new_logo[:5])}")
     if m["n"]:
         s.problems.append(f"{m['n']} launches in the next 7 days have no mission description")
     return s
