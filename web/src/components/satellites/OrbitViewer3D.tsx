@@ -208,7 +208,7 @@ export default function OrbitViewer3D({
             <Stars radius={80} depth={40} count={2000} factor={3} fade />
             <Earth spin={false} sunDirection={sun} />
             <OrbitLine line1={line1} line2={line2} />
-            <SatelliteMarker name={name} line1={line1} line2={line2} onPos={setPos} worldPos={satWorld} interactive={details} locked={locked} onLock={lock} model={details && /^ISS\b/.test(name) ? "iss" : undefined} />
+            <SatelliteMarker name={name} line1={line1} line2={line2} onPos={setPos} worldPos={satWorld} interactive={details} locked={locked} onLock={lock} model={details && /^iss(\s*\(zarya\))?$/i.test(name.trim()) ? "iss" : undefined} />
           </Suspense>
           <CameraFly active={details && (fill || locked)} distance={locked ? 4.4 : 6} target={satWorld} />
           <GlobeControls focus={locked ? satFocus : undefined} minDistance={2.003} maxDistance={14} autoRotate={!locked} autoRotateSpeed={0.3} />
