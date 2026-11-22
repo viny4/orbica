@@ -14,6 +14,7 @@ export type OrbicaEvent =
   | 'rocket_view'
   | 'search'
   | 'page_exit'
+  | 'location_shared'
   | 'login'
   | 'logout';
 
@@ -237,4 +238,37 @@ export function useAnalytics() {
   }, [pathname, trackEvent]);
 
   return { trackAction };
+}
+
+// Shown next to every "use my location" button, so visitors know.
+export const LOCATION_NOTE = 'Your approximate area (about 1 km) is also saved anonymously for site statistics.';
+
+// The visitor allowed browser location (Your Sky, tracker, passes…). IP
+// location is wrong for VPNs and company networks, so record the area they
+// shared: coordinates rounded to 2 decimals (~1 km, never the exact spot) and
+// the town name. Once per session; never blocks the feature that asked.
+export function reportLocation(lat: number, lng: number): void {
+  if (typeof window === 'undefined' || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  try {
+    if (sessionStorage.getItem('orbica_loc_sent')) return;
+    sessionStorage.setItem('orbica_loc_sent', '1');
+  } catch {
+    // storage blocked: still send once for this page
+  }
+  const rlat = Math.round(lat * 100) / 100;
+  const rlng = Math.round(lng * 100) / 100;
+  fetch(`https://nominatim.openstreetmap.org/reverse?lat=${rlat}&lon=${rlng}&format=json&zoom=12&accept-language=en`)
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((d) => {
+      const a = d?.address || {};
+      sendEvent('location_shared', {
+        lat: rlat,
+        lng: rlng,
+        place: a.village || a.town || a.city || a.suburb || a.county || null,
+        district: a.state_district || a.county || null,
+        state: a.state || null,
+        country: (a.country_code || '').toUpperCase() || null,
+      });
+    });
 }

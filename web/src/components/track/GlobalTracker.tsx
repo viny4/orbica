@@ -13,6 +13,7 @@ import { Footprint } from "@/components/three/Footprint";
 import { OrbitPath } from "@/components/three/OrbitPath";
 import { SkyObjects } from "@/components/three/SkyObjects";
 import ISSHub from "./ISSHub";
+import { LOCATION_NOTE, reportLocation } from "@/hooks/useAnalytics";
 import TelemetryPanel, { type TrackedSat } from "./TelemetryPanel";
 import TimeMachine from "./TimeMachine";
 import ISSModel from "@/components/three/ISSModel";
@@ -901,6 +902,7 @@ export default function GlobalTracker() {
         const lng = pos.coords.longitude;
         setUserCoords({ lat, lng });
         setLocLoading(false);
+        reportLocation(lat, lng);
         fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`)
           .then(res => res.json())
           .then(data => {
@@ -1162,6 +1164,7 @@ export default function GlobalTracker() {
                   {locLoading ? "Accessing GPS..." : "Share My Location"}
                 </button>
                 {locError && <p className="text-[10px] text-danger font-mono">{locError}</p>}
+                <p className="text-[10px] text-ink-4 font-mono">{LOCATION_NOTE}</p>
               </div>
             ) : (
               <div className="space-y-4 font-mono text-[10px] text-ink-2">

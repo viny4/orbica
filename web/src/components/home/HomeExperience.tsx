@@ -10,6 +10,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HomeBriefing } from "@/lib/api";
+import { LOCATION_NOTE, reportLocation } from "@/hooks/useAnalytics";
 import { lazyClient } from "@/lib/lazyClient";
 import { loadCatalog } from "@/lib/localTracker";
 import { compass, elevationDeg, findPasses, subPoint, type Pass } from "@/lib/sky/passes";
@@ -114,6 +115,7 @@ export function HomeExperience({ briefing }: { briefing: HomeBriefing | null }) 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setLocating(false);
+        reportLocation(pos.coords.latitude, pos.coords.longitude);
         ask({ lat: pos.coords.latitude, lng: pos.coords.longitude, name: "My location", mine: true });
       },
       () => {
@@ -181,7 +183,7 @@ export function HomeExperience({ briefing }: { briefing: HomeBriefing | null }) 
                         : "Location is off. Turn it on to see your sky, or open Your sky to search a place."
                       : interactive
                         ? "Or tap anywhere on the globe."
-                        : "Uses your location once, on this device only."}
+                        : LOCATION_NOTE}
                   </p>
                 </>
               )}

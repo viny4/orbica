@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Place } from "@/lib/sky/passes";
+import { LOCATION_NOTE, reportLocation } from "@/hooks/useAnalytics";
 
 export const PRESETS: Place[] = [
   { name: "Sriharikota", lat: 13.7199, lng: 80.2304 },
@@ -94,7 +95,10 @@ export function PlaceSearch({ onPick, compact = false }: { onPick: (p: Place) =>
     setLocErr(null);
     if (!navigator.geolocation) return setLocErr("Location isn't available in this browser.");
     navigator.geolocation.getCurrentPosition(
-      (pos) => pick({ name: "Your location", lat: +pos.coords.latitude.toFixed(4), lng: +pos.coords.longitude.toFixed(4) }),
+      (pos) => {
+        reportLocation(pos.coords.latitude, pos.coords.longitude);
+        pick({ name: "Your location", lat: +pos.coords.latitude.toFixed(4), lng: +pos.coords.longitude.toFixed(4) });
+      },
       () => setLocErr("Location permission was denied."),
       { timeout: 10_000, maximumAge: 600_000 },
     );
@@ -140,7 +144,11 @@ export function PlaceSearch({ onPick, compact = false }: { onPick: (p: Place) =>
           </ul>
         )}
       </div>
-      {locErr && <p className="mt-2 text-xs text-danger">{locErr}</p>}
+      {locErr ? (
+        <p className="mt-2 text-xs text-danger">{locErr}</p>
+      ) : (
+        <p className="mt-2 text-[11px] text-ink-4">{LOCATION_NOTE}</p>
+      )}
 
       {!compact && (
         <>

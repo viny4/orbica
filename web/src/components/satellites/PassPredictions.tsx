@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import * as satellite from "satellite.js";
+import { LOCATION_NOTE, reportLocation } from "@/hooks/useAnalytics";
 
 interface Pass {
   start: Date;
@@ -128,7 +129,10 @@ export function PassPredictions({ line1, line2 }: { line1: string; line2: string
     }
     setStatus("locating");
     navigator.geolocation.getCurrentPosition(
-      (pos) => compute(pos.coords.latitude, pos.coords.longitude),
+      (pos) => {
+        reportLocation(pos.coords.latitude, pos.coords.longitude);
+        compute(pos.coords.latitude, pos.coords.longitude);
+      },
       () => setStatus("denied"),
       { timeout: 10000, enableHighAccuracy: false },
     );
@@ -154,6 +158,7 @@ export function PassPredictions({ line1, line2 }: { line1: string; line2: string
           Find passes near me
         </button>
       )}
+      {status === "idle" && <p className="mt-2 text-[11px] text-ink-4">{LOCATION_NOTE}</p>}
       {status === "locating" && <p className="text-ink-3 text-sm">Getting your location…</p>}
       {status === "computing" && <p className="text-ink-3 text-sm">Computing passes…</p>}
       {status === "denied" && (
