@@ -927,7 +927,10 @@ function IssScene() {
 
 export default function SatelliteModel3D({ spec }: { spec: SatModelSpec }) {
   const { ref, inView, armed } = useInView<HTMLDivElement>();
-  const isISS = (spec.name || "").toLowerCase().includes("iss") || (spec.name || "").toLowerCase().includes("zarya");
+  // Only the real station gets the ISS model. A substring test ("iss") also
+  // matched any object named like "iss-object-xd" or "Mission…".
+  const n = (spec.name || "").trim().toLowerCase();
+  const isISS = /^iss(\s*\(zarya\))?$/.test(n) || n.includes("zarya") || n.includes("international space station");
 
   return (
     <div
