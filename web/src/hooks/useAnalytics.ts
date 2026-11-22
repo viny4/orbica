@@ -241,7 +241,7 @@ export function useAnalytics() {
 }
 
 // Shown next to every "use my location" button, so visitors know.
-export const LOCATION_NOTE = 'Your approximate area (about 1 km) is also saved anonymously for site statistics.';
+export const LOCATION_NOTE = 'Your approximate area (about 100 m, with your neighbourhood name) is also saved anonymously for site statistics.';
 
 // The visitor allowed browser location (Your Sky, tracker, passes…). IP
 // location is wrong for VPNs and company networks, so record the area they
@@ -255,9 +255,10 @@ export function reportLocation(lat: number, lng: number): void {
   } catch {
     // storage blocked: still send once for this page
   }
-  const rlat = Math.round(lat * 100) / 100;
-  const rlng = Math.round(lng * 100) / 100;
-  fetch(`https://nominatim.openstreetmap.org/reverse?lat=${rlat}&lon=${rlng}&format=json&zoom=12&accept-language=en`)
+  // 3 decimals ≈ 110 m. zoom=17 asks OpenStreetMap for the street / neighbourhood level.
+  const rlat = Math.round(lat * 1000) / 1000;
+  const rlng = Math.round(lng * 1000) / 1000;
+  fetch(`https://nominatim.openstreetmap.org/reverse?lat=${rlat}&lon=${rlng}&format=json&zoom=17&accept-language=en`)
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null)
     .then((d) => {
@@ -265,7 +266,8 @@ export function reportLocation(lat: number, lng: number): void {
       sendEvent('location_shared', {
         lat: rlat,
         lng: rlng,
-        place: a.village || a.town || a.city || a.suburb || a.county || null,
+        neighbourhood: a.neighbourhood || a.suburb || a.quarter || a.hamlet || a.village || null,
+        place: a.city || a.town || a.village || a.county || null,
         district: a.state_district || a.county || null,
         state: a.state || null,
         country: (a.country_code || '').toUpperCase() || null,
