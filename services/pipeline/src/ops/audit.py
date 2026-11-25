@@ -165,10 +165,17 @@ def check_content(cur) -> Section:
 
 def check_3d(cur) -> Section:
     s = Section("3D models")
-    cur.execute("""SELECT array_agg(r.name ORDER BY r.name) AS names, count(*) AS n FROM rocket_vehicles r
-                    WHERE (r.height_m IS NULL OR r.diameter_m IS NULL)
-                      AND (r.total_launches > 0 OR EXISTS (SELECT 1 FROM launch_events l
-                            WHERE l.rocket_id = r.id AND l.outcome = 'upcoming'))""")
+    # Flown rockets with no published size are known gaps (old variants, obscure
+    # vehicles; the curated list in enrich_rocket_specs covers the documented
+    # ones). Only a rocket with an upcoming launch and no size is a problem.
+    cur.execute("""SELECT array_agg(r.name ORDER BY r.name) FILTER (WHERE up) AS names,
+                          count(*) FILTER (WHERE up) AS n, count(*) AS total
+                     FROM (SELECT r.name, EXISTS (SELECT 1 FROM launch_events l
+                                  WHERE l.rocket_id = r.id AND l.outcome = 'upcoming') AS up, r.total_launches
+                             FROM rocket_vehicles r
+                            WHERE (r.height_m IS NULL OR r.diameter_m IS NULL)
+                              AND r.name <> ALL(%s)) r
+                    WHERE r.up OR r.total_launches > 0""", (list(PLACEHOLDER_ROCKETS),))
     r = cur.fetchone()
     cur.execute("""SELECT count(*) AS n, array_agg(s.name ORDER BY s.created_at DESC) AS names FROM satellites s
                     WHERE s.created_at > now() - interval '3 days' AND coalesce(s.status, 'active') <> 'decayed'
@@ -182,9 +189,9 @@ def check_3d(cur) -> Section:
                      FROM (SELECT (SELECT max(t.captured_at) FROM tle_snapshots t WHERE t.satellite_id = s.id) AS last
                              FROM satellites s WHERE s.status = 'active') x""")
     stale = cur.fetchone()
-    s.summary = f"{r['n']} flying rockets drawn with a generic shape; {stale['n']:,} satellites drawn from a TLE older than 7 days; {stale['no_public']:,} in orbit with no public orbit (classified, not shown)"
+    s.summary = f"{r['total']} flown/upcoming rockets drawn with a generic shape ({r['total'] - r['n']} known gaps not reported); {stale['n']:,} satellites drawn from a TLE older than 7 days; {stale['no_public']:,} in orbit with no public orbit (classified, not shown)"
     if r["n"]:
-        s.problems.append(f"{r['n']} rockets lack height/diameter, so the 3D model is a guess: {', '.join((r['names'] or [])[:6])}")
+        s.problems.append(f"{r['n']} rockets with an upcoming launch lack height/diameter, so the 3D model is a guess: {', '.join((r['names'] or [])[:6])}")
     if n["n"]:
         s.problems.append(f"{n['n']} satellites added in the last 3 days have no orbit data yet (not in 3D / tracker): {', '.join((n['names'] or [])[:5])}")
     if stale["n"] > 50:

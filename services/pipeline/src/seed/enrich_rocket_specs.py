@@ -98,9 +98,55 @@ _FAMILY_PROPELLANTS: list[tuple[str, str, str | None]] = [
 ]
 
 
+# Hand-checked overall height / core diameter (metres) from the vehicles'
+# published specs, for rockets Wikidata has no figures for. Exact names; fills
+# only NULLs. None = not reliably published, leave empty.
+_KNOWN_DIMS: dict[str, tuple[float | None, float | None]] = {
+    "Ceres-1": (20.0, 1.4),
+    "Zhuque-1": (19.0, 1.35),
+    "Long March 1": (29.86, 2.25),
+    "Long March 2C/SMA": (43.0, 3.35),
+    "Long March 2D/YZ-3": (41.06, 3.35),
+    "Long March 3C": (54.84, 3.35),
+    "Long March 4C": (45.8, 3.35),
+    "Long March 5/YZ-2": (57.0, 5.0),
+    "Long March 7/YZ-1A": (53.1, 3.35),
+    "Long March 7A": (60.1, 3.35),
+    "Kuaizhou 11": (25.0, None),
+    "Proton-K": (53.0, 7.4),
+    "Proton K/DM-2": (57.0, 7.4),
+    "Proton-M Briz-M Enhanced": (58.2, 7.4),
+    "Proton-M DM-2 Enhanced": (58.2, 7.4),
+    "Kosmos-3M (11K65M)": (32.4, 2.4),
+    "Dnepr 1": (34.3, 3.0),
+    "Strela": (28.3, 2.5),
+    "Vulcan": (61.6, 5.4),
+    "Vulcan VC4S": (61.6, 5.4),
+    "Ariane 62 Block 2": (56.0, 5.4),
+    "Titan IVB/Centaur": (44.0, 3.05),
+    "KSLV Naro-1": (33.0, 2.9),
+    "Shavit": (18.0, 1.35),
+    "Shavit-2": (26.4, 1.35),
+    "Unha-3": (30.0, 2.4),
+    "Simorgh": (27.0, 2.4),
+    "SS-520-5": (9.54, 0.52),
+    "Little Joe": (17.0, 2.03),
+}
+
+
 def enrich() -> dict:
     total = 0
     with cursor() as cur:
+        dims = 0
+        for name, (h, d) in _KNOWN_DIMS.items():
+            cur.execute(
+                """UPDATE rocket_vehicles SET height_m = coalesce(height_m, %s::numeric), diameter_m = coalesce(diameter_m, %s::numeric)
+                   WHERE name = %s AND ((height_m IS NULL AND %s::numeric IS NOT NULL) OR (diameter_m IS NULL AND %s::numeric IS NOT NULL))""",
+                (h, d, name, h, d),
+            )
+            dims += cur.rowcount
+        log.info("%-14s filled %d", "known dims", dims)
+        total += dims
         for label, sql in _STEPS:
             cur.execute(sql)
             log.info("%-14s filled %d", label, cur.rowcount)
