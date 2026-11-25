@@ -6,8 +6,27 @@ on:
   pull_request:
 
 jobs:
+  # Run only the parts whose code changed: each job costs billed Actions minutes.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.f.outputs.api }}
+      pipeline: ${{ steps.f.outputs.pipeline }}
+      web: ${{ steps.f.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v3
+        id: f
+        with:
+          filters: |
+            api: ['services/api/**', '.github/workflows/ci.yml']
+            pipeline: ['services/pipeline/**', '.github/workflows/ci.yml']
+            web: ['web/**', '!web/tsconfig.tsbuildinfo', '.github/workflows/ci.yml']
+
   api:
     name: Go API
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -25,6 +44,8 @@ jobs:
 
   pipeline:
     name: Python Pipeline
+    needs: changes
+    if: needs.changes.outputs.pipeline == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -41,6 +62,8 @@ jobs:
 
   web:
     name: Next.js Web
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:

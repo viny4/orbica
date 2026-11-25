@@ -2,8 +2,8 @@ name: Orbica Data Sync
 
 on:
   schedule:
-    # Every 6 hours. Launch/TLE freshness barely differs at a faster cadence.
-    - cron: '0 */6 * * *'
+    # Every 12 hours (was 6): keeps Actions under the 2,000 free minutes/month.
+    - cron: '0 */12 * * *'
   workflow_dispatch: # Allows manual trigger from GitHub UI
 
 # Never run two syncs at once: a manual dispatch during a scheduled run would

@@ -39,9 +39,9 @@ UA = {"User-Agent": "orbica-audit/1.0 (+https://orbica.space)"}
 TRACK_WARN_KM = 25.0       # our position vs a reference
 ISS_WARN_KM = 50.0         # wheretheiss.at uses its own TLE; allow a little more
 KP_DIFF_MAX = 1.5          # our latest Kp vs NOAA now
-INTEL_MAX_AGE_H = 12       # sync runs every 6 h
+INTEL_MAX_AGE_H = 18       # sync runs every 12 h
 REENTRY_PERIGEE_DIFF_KM = 25.0
-LL2_TIME_DIFF_H = 12       # sync lag up to 6 h is normal
+LL2_TIME_DIFF_H = 18       # sync lag up to 12 h is normal
 REFERENCE_SATS = {25544: "ISS", 20580: "Hubble", 48274: "Tiangong", 43013: "NOAA-20", 25994: "Terra"}
 
 

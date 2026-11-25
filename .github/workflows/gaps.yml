@@ -7,7 +7,7 @@ name: Data Gaps
 # (services/pipeline/src/seed/gaps.py)
 on:
   schedule:
-    - cron: "0 4 * * *"
+    - cron: "0 4 */2 * *" # every 2nd day, to save Actions minutes
   workflow_dispatch:
     inputs:
       action:

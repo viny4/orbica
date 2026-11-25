@@ -7,6 +7,8 @@ name: Deploy Watch
 on:
   push:
     branches: [main]
+    # Only web changes trigger a Cloudflare build worth watching.
+    paths: ['web/**']
 
 permissions:
   checks: read
