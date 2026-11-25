@@ -27,10 +27,30 @@ function cfProps(req: Request): CfProps {
 
 const MAX_BODY = 8_192;
 
+// Per-IP limit: 30 events a minute. Kept in isolate memory, so it's best-effort
+// (each Cloudflare isolate counts on its own) but stops a single client flooding
+// the tracking tables. Fixed one-minute windows; the map is pruned as it grows.
+const LIMIT = 30;
+const WINDOW_MS = 60_000;
+const hits = new Map<string, { n: number; reset: number }>();
+function limited(ip: string): boolean {
+  const now = Date.now();
+  if (hits.size > 5_000) for (const [k, v] of hits) if (v.reset <= now) hits.delete(k);
+  const e = hits.get(ip);
+  if (!e || e.reset <= now) {
+    hits.set(ip, { n: 1, reset: now + WINDOW_MS });
+    return false;
+  }
+  return ++e.n > LIMIT;
+}
+
 export async function POST(req: Request) {
   const base = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "");
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
   if (!base || !key) return new Response(null, { status: 503 });
+
+  const ip = (req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for") || "").split(",")[0].trim();
+  if (ip && limited(ip)) return new Response(null, { status: 429, headers: { "Retry-After": "60" } });
 
   // sendBeacon posts text/plain, fetch posts JSON: read the raw text either way.
   const text = await req.text();
