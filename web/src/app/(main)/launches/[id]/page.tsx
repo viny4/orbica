@@ -134,10 +134,20 @@ export default async function LaunchDetailPage({ params }: { params: { id: strin
 
   // One plain-English sentence from the record.
   const missionName = isUnknown ? "a classified payload" : launch.mission_name;
-  const provider = agency?.name ?? "The provider";
+  // LL2 fills gaps with placeholders ("Unknown", "Unknown Launch Vehicle", "Unknown Pad"); treat them as missing.
+  const known = (s: unknown): string | null => (typeof s === "string" && s.trim() && !/^unknown\b/i.test(s.trim()) ? s : null);
+  const rocketKnown = known(rocket?.name);
+  const siteKnown = known(site?.name);
+  const provider = known(agency?.name) ?? "A launch provider";
+  // A midnight-UTC NET is a placeholder date (year/month precision), not a real T-0.
+  const midnight = when && when.getUTCHours() === 0 && when.getUTCMinutes() === 0 && when.getUTCSeconds() === 0;
+  const yearOnly = midnight && when!.getUTCMonth() === 11 && when!.getUTCDate() === 31;
+  const targetText = !dateText ? "" : yearOnly ? `, no earlier than ${when!.getUTCFullYear()}` : midnight ? `, targeting ${dateText}` : `, targeting ${dateText} at ${timeText}`;
+  const onRocket = rocketKnown ? ` on ${article(rocketKnown)} ${rocketKnown}` : "";
+  const fromSite = siteKnown ? ` from ${siteKnown}` : "";
   let story = upcoming
-    ? `${provider} plans to launch ${missionName}${rocket?.name ? ` on ${article(rocket.name)} ${rocket.name}` : ""}${site?.name ? ` from ${site.name}` : ""}${dateText ? `, targeting ${dateText} at ${timeText}` : ""}.`
-    : `On ${dateText ?? "an unknown date"}${timeText ? ` at ${timeText}` : ""}, ${provider} launched ${missionName}${rocket?.name ? ` on ${article(rocket.name)} ${rocket.name}` : ""}${site?.name ? ` from ${site.name}` : ""}.`;
+    ? `${provider} plans to launch ${missionName}${onRocket}${fromSite}${targetText}.${!rocketKnown && !siteKnown ? " The rocket and launch pad haven't been announced yet." : ""}`
+    : `On ${dateText ?? "an unknown date"}${timeText ? ` at ${timeText}` : ""}, ${provider} launched ${missionName}${onRocket}${fromSite}.`;
   if (!upcoming) {
     if (failed) story += key === "partial_failure" ? " It only partly worked." : " It didn't make it.";
     else if (key === "success") {
