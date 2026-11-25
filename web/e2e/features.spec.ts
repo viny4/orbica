@@ -47,7 +47,8 @@ test("command palette searches the catalog", async ({ page }) => {
   await expect(input).toBeVisible();
   await input.fill("falcon");
   // a matching result row appears inside the palette
+  // search hits the live catalog; allow for a slow cold response on mobile
   await expect(page.locator("li button").filter({ hasText: /falcon/i }).first()).toBeVisible({
-    timeout: 15_000,
+    timeout: 30_000,
   });
 });
