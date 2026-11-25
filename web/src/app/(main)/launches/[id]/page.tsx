@@ -18,19 +18,33 @@ export const runtime = "edge";
 type Launch = Record<string, any>;
 
 // Launch ids are UUIDs; anything else is a 404 without touching the database.
+// LL2 fills gaps with placeholders ("Unknown", "Unknown Launch Vehicle", "Unknown Pad"); drop them so the page treats them as missing.
+const isPlaceholder = (o: unknown) => {
+  const n = (o as { name?: unknown } | null)?.name;
+  return typeof n !== "string" || !n.trim() || /^unknown\b/i.test(n.trim());
+};
 async function load(id: string): Promise<Launch | null> {
-  return isUuid(id) ? api.launch(id) : null;
+  if (!isUuid(id)) return null;
+  const l = await api.launch(id);
+  if (!l) return l;
+  return {
+    ...l,
+    name: l.name?.replace(/^\s*Unknown\s*\|\s*/i, "") ?? l.name,
+    rocket: isPlaceholder(l.rocket) ? null : l.rocket,
+    agency: isPlaceholder(l.agency) ? null : l.agency,
+    launch_site: isPlaceholder(l.launch_site) ? null : l.launch_site,
+  } as Launch;
 }
 
 export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
   const launch = await load(params.id).catch(() => undefined);
   if (launch === null) notFound();
   if (!launch) return { title: "Launch — Orbica" };
-  const rocketName = launch.rocket?.name ?? "Unknown rocket";
+  const rocketName = launch.rocket?.name ?? null;
   const title = getLaunchTitle(launch.mission_name, launch.name, rocketName);
   return {
     title: `${title} — Orbica`,
-    description: `Mission details for ${title}, launched aboard ${rocketName}. Outcome: ${outcomeLabel(launch.outcome)}.`,
+    description: `Mission details for ${title}${rocketName ? `, aboard ${rocketName}` : ""}. Outcome: ${outcomeLabel(launch.outcome)}.`,
     alternates: { canonical: `https://orbica.space/launches/${params.id}` },
   };
 }

@@ -438,12 +438,13 @@ export function getLaunchTitle(
     mName.toLowerCase() === "unknown";
 
   if (isUnknown) {
-    if (rocketName) {
+    if (rocketName && !/^unknown\b/i.test(rocketName.trim())) {
       return `${rocketName} Launch`;
     }
     const cleanedLaunchName = launchName
       .replace(/\s*\|\s*Unknown Payload/i, "")
-      .replace(/\s*\|\s*Kosmos \(Unknown Payload\)/i, "");
+      .replace(/\s*\|\s*Kosmos \(Unknown Payload\)/i, "")
+      .replace(/^\s*Unknown\s*\|\s*/i, "");
     return cleanedLaunchName || "Classified Launch";
   }
 
