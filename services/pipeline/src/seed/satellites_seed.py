@@ -74,6 +74,9 @@ def seed_group(group: str = "active") -> tuple[int, int, dict]:
               name = EXCLUDED.name,
               constellation = COALESCE(EXCLUDED.constellation, satellites.constellation),
               status = EXCLUDED.status
+            -- Skip unchanged rows: rewriting all ~16k every sync burned Supabase Disk IO.
+            WHERE (satellites.name, satellites.constellation, satellites.status)
+                  IS DISTINCT FROM (EXCLUDED.name, COALESCE(EXCLUDED.constellation, satellites.constellation), EXCLUDED.status)
             """,
             sat_rows
         )

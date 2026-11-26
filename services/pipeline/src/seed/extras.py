@@ -107,9 +107,12 @@ def _upsert(table: str, key: str, rows: list[dict[str, Any]]) -> int:
     if not rows:
         return 0
     cols = list(rows[0].keys())
+    upd = [c for c in cols if c != key]
+    # Skip unchanged rows (rewriting thousands every sync burned Supabase Disk IO).
     sql = (
         f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))}) "
-        f"ON CONFLICT ({key}) DO UPDATE SET " + ", ".join(f"{c} = EXCLUDED.{c}" for c in cols if c != key) + ", updated_at = NOW()"
+        f"ON CONFLICT ({key}) DO UPDATE SET " + ", ".join(f"{c} = EXCLUDED.{c}" for c in upd) + ", updated_at = NOW()"
+        f" WHERE ({', '.join(f'{table}.{c}' for c in upd)}) IS DISTINCT FROM ({', '.join(f'EXCLUDED.{c}' for c in upd)})"
     )
     with cursor() as cur:
         cur.executemany(sql, [tuple(r[c] for c in cols) for r in rows])
