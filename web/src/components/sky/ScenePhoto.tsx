@@ -87,9 +87,9 @@ export function placeBox(lat: number, lng: number): [number, number, number, num
   return box(lat, lng).split(",").map(Number) as [number, number, number, number];
 }
 
-type State = { k: "loading" } | { k: "found"; scene: Scene } | { k: "none"; reason: "future" | "pending" | "missed" } | { k: "error" };
+type State = { k: "loading" } | { k: "found"; scene: Scene } | { k: "none"; reason: "night" | "future" | "pending" | "missed" } | { k: "error" };
 
-export function ScenePhoto({ norad, t, lat, lng, place }: { norad: number; t: number; lat: number; lng: number; place: string }) {
+export function ScenePhoto({ norad, t, lat, lng, place, daylight = true }: { norad: number; t: number; lat: number; lng: number; place: string; daylight?: boolean }) {
   const m = MISSIONS[norad];
   const [state, setState] = useState<State>({ k: "loading" });
   const [loaded, setLoaded] = useState(false);
@@ -97,6 +97,11 @@ export function ScenePhoto({ norad, t, lat, lng, place }: { norad: number; t: nu
   useEffect(() => {
     if (!m) return;
     setLoaded(false);
+    // these cameras only record the sunlit side; a night pass never has a photo
+    if (!daylight) {
+      setState({ k: "none", reason: "night" });
+      return;
+    }
     if (t > Date.now()) {
       setState({ k: "none", reason: "future" });
       return;
@@ -114,7 +119,7 @@ export function ScenePhoto({ norad, t, lat, lng, place }: { norad: number; t: nu
     return () => {
       gone = true;
     };
-  }, [m, norad, t, lat, lng]);
+  }, [m, norad, t, lat, lng, daylight]);
 
   if (!m) return null;
 
@@ -124,7 +129,9 @@ export function ScenePhoto({ norad, t, lat, lng, place }: { norad: number; t: nu
         ? "Searching the public archive for this pass's photo…"
         : state.k === "error"
           ? "The image archive didn't answer. Try again in a moment."
-          : state.reason === "future"
+          : state.reason === "night"
+            ? `This pass is at night. ${m.platform} only photographs the ground in daylight, so there's no photo of ${place} from it. Pick a daytime pass (morning, around 10:30 local) in the Passes tab.`
+            : state.reason === "future"
             ? `This pass hasn't happened yet. Once it has and ${m.platform} publishes its scenes (hours to days later), the real photo of ${place} shows here.`
             : state.reason === "pending"
               ? `No photo of ${place} from this pass is published yet. ${m.platform.startsWith("Sentinel") ? "ESA" : "USGS"} usually publishes within hours to a few days.`

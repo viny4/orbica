@@ -166,7 +166,7 @@ function PassRow({ p, name, tz, simTime, selected, cloud, onSelect, onWatch }: {
           <span className="mt-1 flex flex-wrap items-center gap-1.5">
             <span className={`border px-1.5 font-mono text-[9px] uppercase tracking-[0.12em] ${VIS_TONE[p.visibility]}`}>{VIS_LABEL[p.visibility]}</span>
             {p.overhead && <span className="border border-accent/50 px-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-accent">Overhead</span>}
-            {hasScenePhoto(p.norad) && (
+            {hasScenePhoto(p.norad) && p.sunElevation > 0 && (
               <span className="border border-emerald-400/50 px-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-emerald-300" title="This satellite photographs the ground; the real photo shows once the pass has happened and is published">
                 📷 {p.max.t <= simTime ? "Photo" : "Photo later"}
               </span>
@@ -364,7 +364,7 @@ export function PassesTab({
       </div>
     );
   const DAYMS = 86_400_000;
-  const keep = (p: Pass) => p.max.elevation >= 10 && (filter === "all" || (filter === "visible" ? p.visibility === "visible" : filter === "photo" ? hasScenePhoto(p.norad) : p.max.elevation >= 60));
+  const keep = (p: Pass) => p.max.elevation >= 10 && (filter === "all" || (filter === "visible" ? p.visibility === "visible" : filter === "photo" ? hasScenePhoto(p.norad) && p.sunElevation > 0 : p.max.elevation >= 60));
   const isUp = (p: Pass) => (p.rise?.t ?? -Infinity) <= simTime && simTime <= (p.set?.t ?? Infinity);
   const list = passes.filter(keep);
   const up = list.filter(isUp);
@@ -743,7 +743,7 @@ export function SatelliteTab({
                   {hasScenePhoto(sel.norad) && (
                     <>
                       <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-3">What it photographed of {observer.name}</p>
-                      <ScenePhoto norad={sel.norad} t={sel.max.t} lat={observer.lat} lng={observer.lng} place={observer.name} />
+                      <ScenePhoto norad={sel.norad} t={sel.max.t} daylight={sel.sunElevation > 0} lat={observer.lat} lng={observer.lng} place={observer.name} />
                     </>
                   )}
                   {hasPassImage(sel.norad) && (
