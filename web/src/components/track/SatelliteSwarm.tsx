@@ -8,7 +8,8 @@
 // constant on-screen size (growing a little as you zoom in), is lit by the
 // real Sun, and dims inside Earth's shadow.
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
@@ -108,6 +109,10 @@ const FRAG = /* glsl */ `
 
 const NAMES = ["iPos", "iPrev", "iColor"] as const;
 
+/** Camera distance (scene units, Earth radius 2) below which the 3D models
+ *  show. From further out they read as dashes, so the glowing dots carry it. */
+export const SWARM_NEAR = 3.4;
+
 export function SatelliteSwarm({
   pos,
   col,
@@ -123,6 +128,10 @@ export function SatelliteSwarm({
   /** One instance to hide (the ISS, drawn as its real model instead). */
   hideIndex?: number;
 }) {
+  const mesh = useRef<THREE.Mesh>(null);
+  useFrame(({ camera }) => {
+    if (mesh.current) mesh.current.visible = camera.position.length() < SWARM_NEAR;
+  });
   const base = useMemo(() => satelliteGeometry(), []);
   const geom = useMemo(() => {
     const g = new THREE.InstancedBufferGeometry();
@@ -172,5 +181,5 @@ export function SatelliteSwarm({
     [geom, base, material],
   );
 
-  return <mesh geometry={geom} material={material} frustumCulled={false} raycast={() => null} />;
+  return <mesh ref={mesh} geometry={geom} material={material} frustumCulled={false} raycast={() => null} />;
 }

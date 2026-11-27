@@ -33,7 +33,7 @@ const AtmosphereShader = {
       float dusk = exp(-pow(sunDot * 4.0, 2.0));
       vec3 sky = mix(vec3(0.10, 0.18, 0.45), vec3(0.35, 0.62, 1.0), day);
       vec3 col = sky + vec3(1.0, 0.45, 0.25) * dusk * 0.55;
-      float strength = 0.35 + 0.95 * day + 0.4 * dusk;
+      float strength = 0.5 + 1.25 * day + 0.5 * dusk;
       gl_FragColor = vec4(col, 1.0) * rim * strength;
     }
   `,
@@ -42,6 +42,18 @@ const AtmosphereShader = {
     uTime: { value: 0 },
   },
 };
+
+const HAZE_FRAG = `
+  varying vec3 vNormal;
+  varying vec3 vWorldPos;
+  uniform vec3 uSunDir;
+  void main() {
+    float ndv = max(dot(vNormal, vec3(0.0, 0.0, 1.0)), 0.0);
+    float rim = pow(1.0 - ndv, 4.0);
+    float day = smoothstep(-0.2, 0.5, dot(normalize(vWorldPos), uSunDir));
+    gl_FragColor = vec4(vec3(0.3, 0.58, 1.0) * rim * (0.15 + 0.85 * day) * 0.9, 1.0);
+  }
+`;
 
 const CloudShader = {
   vertexShader: `
@@ -257,8 +269,8 @@ export function Earth({
             map={day}
             normalMap={normal}
             specularMap={specular}
-            specular={new THREE.Color("#5a7aa6")}
-            shininess={26}
+            specular={new THREE.Color("#33506f")}
+            shininess={42}
           />
         </mesh>
       )}
@@ -277,6 +289,21 @@ export function Earth({
             transparent
             depthWrite={false}
             blending={THREE.AdditiveBlending}
+          />
+        </mesh>
+      )}
+
+      {/* Blue haze thickening toward the limb on the day side */}
+      {showAtmosphere && (
+        <mesh scale={1.004}>
+          <sphereGeometry args={[EARTH_R, 96, 96]} />
+          <shaderMaterial
+            vertexShader={AtmosphereShader.vertexShader}
+            fragmentShader={HAZE_FRAG}
+            uniforms={AtmosphereShader.uniforms}
+            blending={THREE.AdditiveBlending}
+            transparent
+            depthWrite={false}
           />
         </mesh>
       )}

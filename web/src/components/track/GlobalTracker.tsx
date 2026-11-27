@@ -17,7 +17,8 @@ import { LOCATION_NOTE, reportLocation } from "@/hooks/useAnalytics";
 import TelemetryPanel, { type TrackedSat } from "./TelemetryPanel";
 import TimeMachine from "./TimeMachine";
 import ISSModel from "@/components/three/ISSModel";
-import { SatelliteSwarm } from "./SatelliteSwarm";
+import { SatelliteSwarm, SWARM_NEAR } from "./SatelliteSwarm";
+import { OrbitShells } from "./OrbitShells";
 import ProceduralSatelliteModel from "@/components/three/ProceduralSatelliteModel";
 import { CountryLabels } from "@/components/three/CountryLabels";
 import { apiFetch } from "@/lib/clientApi";
@@ -372,17 +373,23 @@ const DotShader = {
       float along = dot(p, uSun);
       float perp = length(p - along * uSun);
       float shadow = step(along, 0.0) * (1.0 - smoothstep(1.96, 2.04, perp));
-      vColor = color * mix(1.0, 0.3, shadow);
+      vColor = color * mix(1.0, 0.28, shadow);
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
-      gl_PointSize = uSize * uPixelRatio * (7.0 / -mv.z);
+      gl_PointSize = clamp(uSize * uPixelRatio * (7.0 / -mv.z), 1.5 * uPixelRatio, 9.0 * uPixelRatio);
       gl_Position = projectionMatrix * mv;
     }
   `,
   fragmentShader: `
+    uniform float uDotFade;
     varying vec3 vColor;
     void main() {
-      // the points are only the picking layer (colorWrite off); SatelliteSwarm draws the satellites
-      gl_FragColor = vec4(0.0);
+      // a bright core in a soft halo; from afar these are the satellites, up
+      // close SatelliteSwarm's 3D models take over and the dots fade back
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      if (d > 1.0) discard;
+      float core = smoothstep(0.5, 0.0, d);
+      float halo = pow(1.0 - d, 2.0) * 0.5;
+      gl_FragColor = vec4(vColor * (core + halo) * uDotFade, 1.0);
     }
   `,
 };
@@ -446,7 +453,7 @@ function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick, 
 
   const { camera, raycaster, viewport } = useThree();
   const dotUniforms = useMemo(
-    () => ({ uSize: { value: 5.5 }, uPixelRatio: { value: 1 }, uMix: { value: 1 }, uSun: { value: new THREE.Vector3(1, 0, 0) } }),
+    () => ({ uSize: { value: 3.4 }, uPixelRatio: { value: 1 }, uMix: { value: 1 }, uSun: { value: new THREE.Vector3(1, 0, 0) }, uDotFade: { value: 1 } }),
     [],
   );
   const tickStart = useRef(0);
@@ -454,6 +461,7 @@ function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick, 
     dotUniforms.uPixelRatio.value = viewport.dpr;
     dotUniforms.uMix.value = Math.min(1, (performance.now() - tickStart.current) / LOCAL_TICK_MS);
     dotUniforms.uSun.value.copy(sun).normalize();
+    dotUniforms.uDotFade.value = 0.3 + 0.7 * THREE.MathUtils.smoothstep(camera.position.length(), SWARM_NEAR - 0.6, SWARM_NEAR + 0.4);
     // Hit radius ~6 px on screen at any zoom (it was a fixed 0.08 units,
     // about 250 km, so empty clicks still caught a satellite).
     raycaster.params.Points = { threshold: 0.0045 * camera.position.length() };
@@ -634,7 +642,7 @@ function SatelliteCloud({ positions, meta, mode, filter, dim, showMesh, onPick, 
         vertexColors
         transparent
         depthWrite={false}
-        colorWrite={false}
+        blending={THREE.AdditiveBlending}
       />
     </points>
     <SatelliteSwarm pos={posAttr} col={colAttr} prev={prevAttr} uniforms={dotUniforms} hideIndex={shown.findIndex((p) => p.norad_id === 25544)} />
@@ -862,6 +870,7 @@ export default function GlobalTracker() {
   const [query, setQuery] = useState("");
   const [showPanel, setShowPanel] = useState(false);
   const [showMesh, setShowMesh] = useState(false);
+  const [showShells, setShowShells] = useState(true);
   const [viewMode, setViewMode] = useState<"orbit" | "sky" | "ride">("orbit");
   const conjunctions = useConjunctions();
   const [flyGoal, setFlyGoal] = useState<{ v: THREE.Vector3; n: number } | null>(null);
@@ -877,7 +886,7 @@ export default function GlobalTracker() {
 
   const [offsetMin, setOffsetMin] = useState(0);
   const [clock, setClock] = useState(() => Date.now());
-  useEffect(() => { const t = setInterval(() => setClock(Date.now()), 30000); return () => clearInterval(t); }, []);
+  useEffect(() => { const t = setInterval(() => setClock(Date.now()), 1000); return () => clearInterval(t); }, []);
   useEffect(() => { setOffset(offsetMin * 60); }, [offsetMin, setOffset]);
   const shownTime = useMemo(() => new Date(clock + offsetMin * 60000), [clock, offsetMin]);
   const sun = useMemo(() => sunDirection(shownTime), [shownTime]);
@@ -1137,6 +1146,14 @@ export default function GlobalTracker() {
           <div><div className="text-[10px] tracking-[0.25em] uppercase text-ink-4 mb-2">Altitude distribution</div><Bars data={altHist} /></div>
           <div>
             <div className="text-[10px] tracking-[0.25em] uppercase text-ink-4 mb-2 flex justify-between">
+              <span>Orbit shells (LEO / GEO)</span>
+              <button onClick={() => setShowShells(!showShells)} className={`px-2 py-0.5 border ${showShells ? 'border-accent text-accent' : 'border-line-strong text-ink-3'}`}>
+                {showShells ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] tracking-[0.25em] uppercase text-ink-4 mb-2 flex justify-between">
               <span>Constellation Mesh</span>
               <button onClick={() => setShowMesh(!showMesh)} className={`px-2 py-0.5 border ${showMesh ? 'border-accent text-accent' : 'border-line-strong text-ink-3'}`}>
                 {showMesh ? 'ON' : 'OFF'}
@@ -1223,6 +1240,7 @@ export default function GlobalTracker() {
                 <Earth spin={false} sunDirection={sunVec} />
               )}
               {viewMode !== "sky" && <CountryLabels />}
+              {viewMode !== "sky" && showShells && <OrbitShells />}
               {userCoords && <UserLocationMarker lat={userCoords.lat} lng={userCoords.lng} />}
               <SatelliteCloud issPrimary={primary?.norad === 25544} positions={positions} meta={meta} mode={mode} filter={filter} dim={trackedSats.length > 0} showMesh={showMesh} sun={sunVec} onPick={(p) => {
                   track(p.norad_id);
@@ -1325,15 +1343,36 @@ export default function GlobalTracker() {
           )
         )}
 
-        {/* layers toggle */}
-        <button
-          type="button"
-          onClick={() => setShowPanel((v) => !v)}
-          aria-pressed={showPanel}
-          className={`absolute left-4 top-24 z-30 border px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] backdrop-blur sm:left-8 sm:top-[7.5rem] ${showPanel ? "border-accent bg-accent/15 text-accent" : "border-line-strong bg-black/50 text-ink-2 hover:border-white/50 hover:text-white"}`}
-        >
-          {showPanel ? "✕ Layers" : "☰ Layers & stats"}
-        </button>
+        {/* layers toggle + orbit legend (tap a band to show only it) */}
+        <div className="absolute left-4 top-24 z-30 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 sm:left-8 sm:top-[7.5rem]">
+          <button
+            type="button"
+            onClick={() => setShowPanel((v) => !v)}
+            aria-pressed={showPanel}
+            className={`border px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] backdrop-blur ${showPanel ? "border-accent bg-accent/15 text-accent" : "border-line-strong bg-black/50 text-ink-2 hover:border-white/50 hover:text-white"}`}
+          >
+            {showPanel ? "✕ Layers" : "☰ Layers & stats"}
+          </button>
+          {mode === "orbit" && (["LEO", "MEO", "GEO"] as const).map((b) => {
+            const n = regime.find(([k]) => k === b)?.[1] ?? 0;
+            const on = filter === b;
+            const off = filter != null && !on;
+            return (
+              <button
+                key={b}
+                type="button"
+                onClick={() => setFilter(on ? null : b)}
+                aria-pressed={on}
+                title={b === "LEO" ? "Low Earth orbit, below 2,000 km" : b === "MEO" ? "Medium Earth orbit, 2,000 to 30,000 km (GPS, Galileo)" : "Geostationary and beyond, 30,000 km and up"}
+                className={`flex items-center gap-1.5 border px-2 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] backdrop-blur transition-opacity ${on ? "border-white/40 bg-white/10 text-white" : "border-line-strong bg-black/50 text-ink-2 hover:text-white"} ${off ? "opacity-40" : ""}`}
+              >
+                <span className="h-2 w-2 rounded-full" style={{ background: BAND_COLORS[b], boxShadow: `0 0 8px ${BAND_COLORS[b]}` }} />
+                {b}
+                <span className="tabular-nums text-ink-3">{n.toLocaleString()}</span>
+              </button>
+            );
+          })}
+        </div>
 
         {/* time machine */}
         <TimeMachine offsetMin={offsetMin} setOffsetMin={setOffsetMin} shownTime={shownTime} orbitPeriodMin={primaryPeriod} />
