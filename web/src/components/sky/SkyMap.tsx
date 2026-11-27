@@ -258,10 +258,10 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
         sky: {
           // a thin bright limb, but a deep-blue haze: a pale fog glowed like
           // mist over the night side
-          "sky-color": "#061226",
-          "horizon-color": "#6fb2ff",
+          "sky-color": "#040b1a",
+          "horizon-color": "#8cc8ff",
           "fog-color": "#16304f",
-          "sky-horizon-blend": 0.55,
+          "sky-horizon-blend": 0.7,
           "horizon-fog-blend": 0.5,
           "fog-ground-blend": ["interpolate", ["linear"], ["zoom"], 3, 0.97, 8, 0.8, 12, 0.6],
           "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 6, 1, 10, 0.35],
@@ -327,13 +327,13 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
             layout: { visibility: basemap === "night" ? "visible" : "none" },
             paint: {
               "raster-brightness-min": 0.02,
-              "raster-contrast": 0.15,
-              "raster-saturation": -0.1,
+              "raster-contrast": 0.3,
+              "raster-saturation": 0.15,
               "raster-opacity": ["interpolate", ["linear"], ["zoom"], 7, 1, 12, 0.55],
             },
           },
-          { id: "imagery", type: "raster", source: "imagery", layout: { visibility: basemap === "day" ? "visible" : "none" }, paint: { "raster-brightness-max": 0.95, "raster-contrast": 0.05 } },
-          { id: "date", type: "raster", source: "date", layout: { visibility: basemap === "date" ? "visible" : "none" }, paint: { "raster-brightness-max": 0.9 } },
+          { id: "imagery", type: "raster", source: "imagery", layout: { visibility: basemap === "day" ? "visible" : "none" }, paint: { "raster-brightness-max": 0.97, "raster-contrast": 0.12, "raster-saturation": 0.18 } },
+          { id: "date", type: "raster", source: "date", layout: { visibility: basemap === "date" ? "visible" : "none" }, paint: { "raster-brightness-max": 0.92, "raster-contrast": 0.1, "raster-saturation": 0.15 } },
           {
             id: "relief",
             type: "hillshade",
@@ -378,7 +378,7 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
       for (const id of ["nightshade", "footprint", "swath", "rings", "track-past", "track-future", "arc", "los", "sats", "sel"]) map.addSource(id, { type: "geojson", data: empty });
 
       // live day / night: three soft bands (sunset, civil, nautical twilight)
-      map.addLayer({ id: "night-fill", type: "fill", source: "nightshade", paint: { "fill-color": "#010203", "fill-opacity": ["match", ["get", "band"], 0, 0.22, 1, 0.2, 0.22] } });
+      map.addLayer({ id: "night-fill", type: "fill", source: "nightshade", paint: { "fill-color": ["match", ["get", "band"], 0, "#3a1d08", "#010203"], "fill-opacity": ["match", ["get", "band"], 0, 0.24, 1, 0.2, 0.22] } });
       // your low-orbit horizon: shown until a satellite's own rings replace it
       map.addLayer({ id: "footprint-fill", type: "fill", source: "footprint", paint: { "fill-color": "#f2f5f8", "fill-opacity": 0.04 } });
       map.addLayer({ id: "footprint-line", type: "line", source: "footprint", paint: { "line-color": "#f2f5f8", "line-opacity": 0.45, "line-width": 1, "line-dasharray": [4, 4] } });
@@ -392,6 +392,7 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
       });
       map.addLayer({ id: "swath-fill", type: "fill", source: "swath", paint: { "fill-color": "#7cc4ff", "fill-opacity": 0.16 } });
       map.addLayer({ id: "swath-line", type: "line", source: "swath", paint: { "line-color": "#7cc4ff", "line-opacity": 0.7, "line-width": 1 } });
+      map.addLayer({ id: "track-past-glow", type: "line", source: "track-past", layout: { "line-cap": "round" }, paint: { "line-color": "#7cc4ff", "line-width": 7, "line-blur": 5, "line-opacity": 0.28 } });
       map.addLayer({ id: "track-past", type: "line", source: "track-past", paint: { "line-color": "#f2f5f8", "line-opacity": 0.45, "line-width": 1.5 } });
       map.addLayer({ id: "track-future", type: "line", source: "track-future", paint: { "line-color": "#f2f5f8", "line-opacity": 0.85, "line-width": 1.5, "line-dasharray": [2, 2] } });
       // wide invisible lines: easy to hover / click anywhere along the track
@@ -677,6 +678,7 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
     map.getContainer().appendChild(hud);
     telemetry.current = hud;
     let hudAt = 0;
+    let dashAt = -1;
     let raf = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
@@ -701,6 +703,14 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
               `<span><i>HDG</i>${Math.round((p.heading + 360) % 360)}°</span>`;
           }
         } else hud.hidden = true;
+      }
+      // the upcoming track flows forward like a data stream
+      if (chase.current.selection && !reducedMotion()) {
+        const di = Math.floor(performance.now() / 70) % DASHES.length;
+        if (di !== dashAt) {
+          dashAt = di;
+          if (map.getLayer("track-future")) map.setPaintProperty("track-future", "line-dasharray", DASHES[di]);
+        }
       }
       const m = satMarker.current;
       if (p && m) {
@@ -798,13 +808,17 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
         m.setOffset([0, -lift]);
         m.getElement().style.setProperty("--sat-rot", `${s.heading - map.getBearing()}deg`);
       }
+      const sinP = Math.sin((map.getPitch() * Math.PI) / 180);
+      const trail = contrail(map, posAtRef.current, latest.current.getTime(), ref, sinP, g.x, g.y - lift);
       if (lift < 4) {
-        svg.innerHTML = "";
+        svg.innerHTML = TRAIL_DEFS + trail;
         return;
       }
       const sx = g.x;
       const sy = g.y - lift;
       let html =
+        TRAIL_DEFS +
+        trail +
         '<defs><linearGradient id="skyfan" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7cc4ff" stop-opacity="0.42"/><stop offset="1" stop-color="#7cc4ff" stop-opacity="0.05"/></linearGradient></defs>' +
         `<line x1="${sx}" y1="${sy}" x2="${g.x}" y2="${g.y}" stroke="#f2f5f8" stroke-opacity="0.6" stroke-width="1" stroke-dasharray="2 3"/>` +
         `<circle cx="${g.x}" cy="${g.y}" r="2.5" fill="#f2f5f8" fill-opacity="0.8"/>`;
@@ -918,7 +932,7 @@ export default function SkyMap({ observer, sats, selection, hovered, onHover, on
     const sel0 = chase.current.selection;
     const lp0 = livePos.current ?? (sel0 ? { lat: sel0.lat, lng: sel0.lng, heading: sel0.heading } : null);
     if (lp0 && !reducedMotion()) {
-      map.flyTo({ center: [unwrapNear(lp0.lng, chase.current.observer.lng), lp0.lat], zoom: frame.zoom, pitch: frame.pitch, bearing: lp0.heading, duration: 2800, easing: easeInOut, essential: true });
+      map.flyTo({ center: [unwrapNear(lp0.lng, chase.current.observer.lng), lp0.lat], zoom: frame.zoom, pitch: frame.pitch, bearing: lp0.heading, duration: 3400, curve: 1.9, easing: easeInOut, essential: true });
     }
 
     // any wheel, drag, pinch or rotate pauses the chase; once you let go, your
@@ -1025,4 +1039,52 @@ function unwrapNear(lng: number, ref: number): number {
   while (x - ref > 180) x -= 360;
   while (x - ref < -180) x += 360;
   return x;
+}
+
+// marching-dash frames for the upcoming track (the pattern shifts one step per frame)
+const DASHES: number[][] = [
+  [0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0],
+  [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5],
+];
+
+const TRAIL_DEFS = '<defs><filter id="skytrailglow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.5"/></filter></defs>';
+const TRAIL_SECONDS = 180;
+const TRAIL_STEPS = 28;
+
+/** A fading contrail of where the satellite was over the last few minutes,
+ *  each point lifted by its altitude like the satellite icon, ending at it. */
+function contrail(
+  map: MLMap,
+  at: ((t: number) => { lat: number; lng: number; altKm: number } | null) | null,
+  now: number,
+  ref: number,
+  sinP: number,
+  headX: number,
+  headY: number,
+): string {
+  if (!at) return "";
+  const pts: [number, number][] = [];
+  for (let i = TRAIL_STEPS; i >= 1; i--) {
+    const p = at(now - (i * TRAIL_SECONDS * 1000) / TRAIL_STEPS);
+    if (!p) continue;
+    const lng = unwrapNear(p.lng, ref);
+    const g = map.project([lng, p.lat]);
+    const n = map.project([lng, p.lat > 80 ? p.lat - 1 : p.lat + 1]);
+    const lift = Math.min(240, p.altKm * (Math.hypot(n.x - g.x, n.y - g.y) / 111.2) * sinP);
+    pts.push([g.x, g.y - (lift < 4 ? 0 : lift)]);
+  }
+  pts.push([headX, headY]);
+  if (pts.length < 3) return "";
+  // drop a trail that jumps across the screen (point on the far side of the globe)
+  for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) > 400) return "";
+  const poly = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  let out = `<polyline points="${poly}" fill="none" stroke="#7cc4ff" stroke-opacity="0.5" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" filter="url(#skytrailglow)"/>`;
+  const N = pts.length - 1;
+  for (let i = 0; i < N; i++) {
+    const k = (i + 1) / N;
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[i + 1];
+    out += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${k > 0.85 ? "#f2f9ff" : "#a8d8ff"}" stroke-opacity="${(k * k * 0.95).toFixed(3)}" stroke-width="${(0.6 + k * 2.4).toFixed(2)}" stroke-linecap="round"/>`;
+  }
+  return out;
 }
