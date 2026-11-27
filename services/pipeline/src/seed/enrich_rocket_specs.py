@@ -131,6 +131,8 @@ _KNOWN_DIMS: dict[str, tuple[float | None, float | None]] = {
     "Simorgh": (27.0, 2.4),
     "SS-520-5": (9.54, 0.52),
     "Little Joe": (17.0, 2.03),
+    "Gaganyaan Abort Test Booster": (34.95, 2.1),  # ISRO TV-D1 page
+    "SR75": (12.0, 0.64),  # HyImpulse
 }
 
 

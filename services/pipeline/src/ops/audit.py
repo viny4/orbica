@@ -115,6 +115,8 @@ def perigee_km(l2: str) -> float:
 # photo or logo exists). They are not problems, so the daily audit only reports
 # new gaps. Remove a name here once it gets an image or logo.
 PLACEHOLDER_ROCKETS = {"Unknown Launch Vehicle"}
+# Upcoming rockets whose size is not published anywhere yet (not a data bug).
+KNOWN_NO_SIZE = {"Mir"}
 KNOWN_NO_PHOTO = {"SS-520-4", "SS-520-5", "OS-M1"}
 KNOWN_NO_LOGO = {
     "Production Corporation Polyot", "Sea Launch", "ExPace",
@@ -175,7 +177,7 @@ def check_3d(cur) -> Section:
                              FROM rocket_vehicles r
                             WHERE (r.height_m IS NULL OR r.diameter_m IS NULL)
                               AND r.name <> ALL(%s)) r
-                    WHERE r.up OR r.total_launches > 0""", (list(PLACEHOLDER_ROCKETS),))
+                    WHERE r.up OR r.total_launches > 0""", (list(PLACEHOLDER_ROCKETS | KNOWN_NO_SIZE),))
     r = cur.fetchone()
     cur.execute("""SELECT count(*) AS n, array_agg(s.name ORDER BY s.created_at DESC) AS names FROM satellites s
                     WHERE s.created_at > now() - interval '3 days' AND coalesce(s.status, 'active') <> 'decayed'
