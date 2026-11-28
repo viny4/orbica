@@ -316,8 +316,14 @@ export function PassesTab({
   onSelect,
   onWatch,
   observer = null,
+  onPickPhoto,
+  photoBusy = false,
+  photoMiss = false,
 }: {
   observer?: { lat: number; lng: number; name: string } | null;
+  onPickPhoto: (p: PlacePhoto) => void;
+  photoBusy?: boolean;
+  photoMiss?: boolean;
   passes: Pass[] | null;
   computing: boolean;
   computingLong: boolean;
@@ -335,24 +341,9 @@ export function PassesTab({
   const [filter, setFilter] = useState<"all" | "visible" | "high" | "photo">("all");
   const [range, setRange] = useState<1 | 7 | 30>(1);
   const [limit, setLimit] = useState(30);
-  // a photo picked from the gallery: replay its pass once it's calculated
-  const [photoPick, setPhotoPick] = useState<PlacePhoto | null>(null);
-  const [photoMiss, setPhotoMiss] = useState(false);
-  useEffect(() => {
-    if (!photoPick || !passes) return;
-    const hit = passes.find((p) => p.norad === photoPick.norad && Math.abs(p.max.t - photoPick.t) < 30 * 60_000);
-    if (hit) {
-      setPhotoPick(null);
-      onWatch(hit);
-    } else if (pastDays < 30) onPastDays(30);
-    else if (!computingLong) {
-      setPhotoPick(null);
-      setPhotoMiss(true);
-    }
-  }, [photoPick, passes, pastDays, computingLong]); // eslint-disable-line react-hooks/exhaustive-deps
   const gallery = observer && (
     <>
-      <LatestPhotos lat={observer.lat} lng={observer.lng} place={observer.name} tz={tz} busy={!!photoPick} onPick={(p) => { setPhotoMiss(false); setPhotoPick(p); }} />
+      <LatestPhotos lat={observer.lat} lng={observer.lng} place={observer.name} tz={tz} busy={photoBusy} onPick={onPickPhoto} />
       {photoMiss && <p className="-mt-2 mb-4 text-xs text-ink-3">Couldn&apos;t match that photo to a calculated pass. Try another.</p>}
     </>
   );
@@ -621,6 +612,9 @@ export function SatelliteTab({
   onClear,
   pastDays = 7,
   longPending = false,
+  onClearest,
+  replaying = false,
+  onPickPhoto,
 }: {
   norad: number | null;
   entry: Entry | null;
@@ -639,6 +633,11 @@ export function SatelliteTab({
   onClear: () => void;
   pastDays?: number;
   longPending?: boolean;
+  /** Find the clearest recent photo of the place and replay its pass. */
+  onClearest?: () => void;
+  /** The replay clock is running (a photo waits for its capture moment). */
+  replaying?: boolean;
+  onPickPhoto?: (p: PlacePhoto) => void;
 }) {
   const [detail, setDetail] = useState<SatDetail | null>(null);
   const slug = meta?.slug;
@@ -743,7 +742,18 @@ export function SatelliteTab({
                   {hasScenePhoto(sel.norad) && (
                     <>
                       <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-3">What it photographed of {observer.name}</p>
-                      <ScenePhoto norad={sel.norad} t={sel.max.t} daylight={sel.sunElevation > 0} lat={observer.lat} lng={observer.lng} place={observer.name} />
+                      <ScenePhoto
+                        norad={sel.norad}
+                        t={sel.max.t}
+                        daylight={sel.sunElevation > 0}
+                        lat={observer.lat}
+                        lng={observer.lng}
+                        place={observer.name}
+                        heading={trackHeading(entry.rec, observer, sel.max.t)}
+                        onClearest={onClearest}
+                        replay={{ simTime, playing: replaying }}
+                        onPickPhoto={onPickPhoto}
+                      />
                     </>
                   )}
                   {hasPassImage(sel.norad) && (
@@ -834,6 +844,17 @@ export function SatelliteTab({
 // ── Sky: Sun, Moon, clouds ──────────────────────────────────────────────────
 
 /** UTC ms of local midnight (in tz) for the day containing t. */
+/** Ground-track heading (compass degrees) of the satellite at t, from its sub-point 10 s apart. */
+function trackHeading(rec: Entry["rec"], observer: Observer, t: number): number | undefined {
+  const a = lookAt(rec, observer, t - 5000);
+  const b = lookAt(rec, observer, t + 5000);
+  if (!a || !b) return undefined;
+  const r = Math.PI / 180;
+  const y = Math.sin((b.lng - a.lng) * r) * Math.cos(b.lat * r);
+  const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lng - a.lng) * r);
+  return ((Math.atan2(y, x) / r) + 360) % 360;
+}
+
 function localDayStart(t: number, tz: string): number {
   try {
     const parts = Object.fromEntries(

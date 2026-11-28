@@ -10,7 +10,10 @@
 // (github.com/dev-Armaan/satellites, MIT).
 
 import { viaCache } from "@/lib/sky/imgCache";
+import { SPOT_LABEL, spotCloud, type SpotCloud } from "@/lib/sky/spotCloud";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { PushbroomReveal } from "./PushbroomReveal";
 
 const STAC = "https://planetarycomputer.microsoft.com/api/stac/v1/search";
 const RENDER = "https://planetarycomputer.microsoft.com/api/data/v1/item/bbox";
@@ -89,14 +92,41 @@ export function placeBox(lat: number, lng: number): [number, number, number, num
 
 type State = { k: "loading" } | { k: "found"; scene: Scene } | { k: "none"; reason: "night" | "future" | "pending" | "missed" } | { k: "error" };
 
-export function ScenePhoto({ norad, t, lat, lng, place, daylight = true }: { norad: number; t: number; lat: number; lng: number; place: string; daylight?: boolean }) {
+export function ScenePhoto({
+  norad,
+  t,
+  lat,
+  lng,
+  place,
+  daylight = true,
+  heading = 195,
+  onClearest,
+  replay = null,
+  onPickPhoto,
+}: {
+  norad: number;
+  t: number;
+  lat: number;
+  lng: number;
+  place: string;
+  daylight?: boolean;
+  /** Ground-track heading at the pass (compass degrees): the scan runs this way. */
+  heading?: number;
+  /** Jump to the clearest recent photo of the place (shown when this one is clouded at the spot). */
+  onClearest?: () => void;
+  /** The replay clock: while it plays toward the capture, the photo waits and develops at the moment of capture. */
+  replay?: { simTime: number; playing: boolean } | null;
+  /** Replay another photo's pass (from the full-screen viewer). */
+  onPickPhoto?: (p: PlacePhoto) => void;
+}) {
   const m = MISSIONS[norad];
   const [state, setState] = useState<State>({ k: "loading" });
-  const [loaded, setLoaded] = useState(false);
+  const [viewer, setViewer] = useState<{ photos: PlacePhoto[]; index: number } | null>(null);
+  const [spot, setSpot] = useState<SpotCloud | null>(null);
 
   useEffect(() => {
     if (!m) return;
-    setLoaded(false);
+    setSpot(null);
     // these cameras only record the sunlit side; a night pass never has a photo
     if (!daylight) {
       setState({ k: "none", reason: "night" });
@@ -111,7 +141,10 @@ export function ScenePhoto({ norad, t, lat, lng, place, daylight = true }: { nor
     findScene(norad, t, lat, lng)
       .then((scene) => {
         if (gone) return;
-        if (scene) setState({ k: "found", scene });
+        if (scene) {
+          setState({ k: "found", scene });
+          spotCloud(m.collection, scene.id, lat, lng).then((c) => !gone && setSpot(c));
+        }
         // archives publish hours to a few days after capture
         else setState({ k: "none", reason: Date.now() - t < 3 * 86_400_000 ? "pending" : "missed" });
       })
@@ -145,18 +178,35 @@ export function ScenePhoto({ norad, t, lat, lng, place, daylight = true }: { nor
 
   const s = state.scene;
   const src = viaCache(renderUrl(m, s.id, lat, lng, 640));
-  const big = viaCache(renderUrl(m, s.id, lat, lng, 1400));
   const when = new Date(s.time).toLocaleString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const clouded = spot?.verdict === "cloud" || spot?.verdict === "shadow";
+  const tc = Date.parse(s.time);
+  const holdMs = replay?.playing && replay.simTime < tc && tc - replay.simTime < 20 * 60_000 ? tc - replay.simTime : null;
   return (
     <figure className="mt-2">
-      <a href={big} target="_blank" rel="noopener noreferrer" className="relative block aspect-square overflow-hidden border border-line bg-surface" title="Open full size">
-        {!loaded && <span className="absolute inset-0 animate-pulse bg-surface" />}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={`${m.platform} photo of ${place}, ${when} UTC`} onLoad={() => setLoaded(true)} className={`h-full w-full object-cover transition-opacity duration-500 ${loaded ? "opacity-100" : "opacity-0"}`} />
-        <span aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border border-accent/90 shadow-[0_0_0_1px_rgb(0_0_0/0.5)]" />
-        <span className="absolute left-2 top-2 bg-void/80 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-accent backdrop-blur">◆ Real photo · this pass</span>
-        <span className="absolute bottom-2 right-2 bg-void/80 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2 backdrop-blur">10 km · N↑</span>
-      </a>
+      <div className="relative aspect-square border border-line">
+        <PushbroomReveal key={src} src={src} alt={`${m.platform} photo of ${place}, ${when} UTC`} headingDeg={heading} lines={(HALF_KM * 2000) / m.pixel} dim={clouded} holdMs={holdMs}>
+          <span aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border border-accent/90 shadow-[0_0_0_1px_rgb(0_0_0/0.5)]" />
+          <span className="absolute left-2 top-2 bg-void/80 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-accent backdrop-blur">◆ Real photo · this pass</span>
+          <button
+            type="button"
+            title="View full screen"
+            aria-label="View full screen"
+            onClick={() => {
+              const self: PlacePhoto = { norad, id: s.id, t: tc, cloud: s.cloud };
+              const open = (list: PlacePhoto[]) => {
+                const all = list.some((x) => x.id === s.id) ? list : [self, ...list].sort((a, b) => b.t - a.t);
+                setViewer({ photos: all, index: Math.max(0, all.findIndex((x) => x.id === s.id)) });
+              };
+              latestPhotos(lat, lng).then(open, () => open([]));
+            }}
+            className="absolute right-2 top-2 bg-void/80 px-1.5 py-0.5 font-mono text-[10px] text-ink-2 backdrop-blur hover:text-accent"
+          >
+            ⤢
+          </button>
+          <span className="absolute bottom-2 right-2 bg-void/80 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2 backdrop-blur">10 km · N↑</span>
+        </PushbroomReveal>
+      </div>
       <figcaption className="mt-1.5 flex flex-wrap justify-between gap-x-3 font-mono text-[9px] uppercase tracking-[0.14em] text-ink-4">
         <span>
           {m.label} · {when} UTC · {m.pixel} m pixels
@@ -164,8 +214,50 @@ export function ScenePhoto({ norad, t, lat, lng, place, daylight = true }: { nor
         </span>
         <span>{m.platform.startsWith("Sentinel") ? "Copernicus / ESA" : "USGS / NASA"} via Planetary Computer</span>
       </figcaption>
+      {spot && spot.verdict !== "unknown" && (
+        <p className={`mt-2 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] ${clouded ? "text-amber-300" : "text-ink-2"}`}>
+          <span className={`inline-block h-2 w-2 ${clouded ? "bg-amber-300" : spot.verdict === "clear" ? "bg-ink-2" : "border border-ink-3"}`} />
+          {SPOT_LABEL[spot.verdict]}
+          {spot.clear != null && <span className="text-ink-4">· {Math.round(spot.clear * 100)}% ground visible in 1 km</span>}
+        </p>
+      )}
+      {clouded && onClearest && (
+        <button type="button" onClick={onClearest} className="mt-2 w-full bg-accent px-3 py-2.5 font-mono text-[11px] uppercase tracking-[0.18em] text-void hover:brightness-110">
+          See the clearest look
+        </button>
+      )}
+      {viewer && (
+        <PhotoViewer
+          photos={viewer.photos}
+          start={viewer.index}
+          lat={lat}
+          lng={lng}
+          place={place}
+          tz="UTC"
+          onClose={() => setViewer(null)}
+          onReplay={
+            onPickPhoto &&
+            ((p) => {
+              setViewer(null);
+              onPickPhoto(p);
+            })
+          }
+        />
+      )}
     </figure>
   );
+}
+
+/** The most recent photo of the place that is clear at the exact spot (else the
+ *  clearest one found), from the last month of archive scenes. */
+export async function clearestPhoto(lat: number, lng: number): Promise<PlacePhoto | null> {
+  const photos = await latestPhotos(lat, lng);
+  // check the least cloudy scenes first; a handful of tiny requests
+  const pool = [...photos].sort((a, b) => (a.cloud ?? 50) - (b.cloud ?? 50)).slice(0, 8);
+  const scored = await Promise.all(pool.map(async (p) => ({ p, c: await spotCloud(MISSIONS[p.norad].collection, p.id, lat, lng) })));
+  const clear = scored.filter((x) => x.c.verdict === "clear").sort((a, b) => b.p.t - a.p.t)[0];
+  if (clear) return clear.p;
+  return scored.sort((a, b) => (b.c.clear ?? 0) - (a.c.clear ?? 0))[0]?.p ?? null;
 }
 
 // ── The latest real photos of a place ───────────────────────────────────────
@@ -223,6 +315,7 @@ export function latestPhotos(lat: number, lng: number): Promise<PlacePhoto[]> {
 
 export function LatestPhotos({ lat, lng, place, tz, busy, onPick }: { lat: number; lng: number; place: string; tz: string; busy: boolean; onPick: (p: PlacePhoto) => void }) {
   const [photos, setPhotos] = useState<PlacePhoto[] | null | "error">(null);
+  const [viewing, setViewing] = useState<number | null>(null);
   useEffect(() => {
     let gone = false;
     setPhotos(null);
@@ -238,8 +331,32 @@ export function LatestPhotos({ lat, lng, place, tz, busy, onPick }: { lat: numbe
     <section className="mb-4">
       <p className="mb-2 flex items-baseline justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-ink-3">
         <span>Real photos of {place} · last {PHOTO_DAYS} days</span>
-        {busy && <span className="animate-pulse text-ink-4">finding pass…</span>}
+        {busy ? (
+          <span className="animate-pulse text-ink-4">finding pass…</span>
+        ) : (
+          Array.isArray(photos) &&
+          photos.length > 0 && (
+            <button type="button" onClick={() => setViewing(0)} className="text-ink-2 hover:text-accent">
+              View all {photos.length} ⤢
+            </button>
+          )
+        )}
       </p>
+      {viewing != null && Array.isArray(photos) && (
+        <PhotoViewer
+          photos={photos}
+          start={viewing}
+          lat={lat}
+          lng={lng}
+          place={place}
+          tz={tz}
+          onClose={() => setViewing(null)}
+          onReplay={(p) => {
+            setViewing(null);
+            onPick(p);
+          }}
+        />
+      )}
       {photos === null ? (
         <div className="grid grid-cols-3 gap-1.5">
           {[0, 1, 2].map((i) => (
@@ -257,7 +374,7 @@ export function LatestPhotos({ lat, lng, place, tz, busy, onPick }: { lat: numbe
           ))}
         </ul>
       )}
-      <p className="mt-1.5 text-[10px] leading-relaxed text-ink-4">Tap a photo to replay that pass and watch the camera scan {place}. Cloud % is for the whole scene, so a cloudy scene can still be clear over you.</p>
+      <p className="mt-1.5 text-[10px] leading-relaxed text-ink-4">Tap a photo to replay that pass and watch the camera scan {place}. &ldquo;Clear here&rdquo; reads the archive&apos;s own cloud mask in the 1 km around {place}, not the whole scene.</p>
     </section>
   );
 }
@@ -265,6 +382,14 @@ export function LatestPhotos({ lat, lng, place, tz, busy, onPick }: { lat: numbe
 function PhotoThumb({ p, lat, lng, tz, onPick }: { p: PlacePhoto; lat: number; lng: number; tz: string; onPick: () => void }) {
   const m = MISSIONS[p.norad];
   const [loaded, setLoaded] = useState(false);
+  const [spot, setSpot] = useState<SpotCloud | null>(null);
+  useEffect(() => {
+    let gone = false;
+    spotCloud(m.collection, p.id, lat, lng).then((c) => !gone && setSpot(c));
+    return () => {
+      gone = true;
+    };
+  }, [m.collection, p.id, lat, lng]);
   const when = new Date(p.t).toLocaleDateString("en-GB", { timeZone: tz, day: "numeric", month: "short" });
   return (
     <li>
@@ -277,11 +402,129 @@ function PhotoThumb({ p, lat, lng, tz, onPick }: { p: PlacePhoto; lat: number; l
           <br />
           <span className="text-ink-3">
             {when}
-            {p.cloud != null ? ` · ${Math.round(p.cloud)}% cl` : ""}
+            {spot && spot.verdict !== "unknown" ? (
+              <span className={spot.verdict === "clear" ? "text-ink-2" : "text-amber-300"}> · {spot.verdict === "clear" ? "clear here" : spot.verdict === "cirrus" ? "haze here" : "cloud here"}</span>
+            ) : p.cloud != null ? (
+              ` · ${Math.round(p.cloud)}% cl`
+            ) : (
+              ""
+            )}
           </span>
         </span>
         <span className="absolute right-1 top-1 bg-void/80 px-1 font-mono text-[8px] text-accent opacity-0 transition-opacity group-hover:opacity-100">▶</span>
       </button>
     </li>
+  );
+}
+
+// ── Full-screen viewer ──────────────────────────────────────────────────────
+// Every recent archive photo of the place, one at a time: ← / → to step, Esc
+// to close, each developing with the pushbroom scan and its cloud-at-spot
+// verdict; "Replay this pass" jumps to the pass that took it.
+
+function PhotoViewer({
+  photos,
+  start,
+  lat,
+  lng,
+  place,
+  tz,
+  onClose,
+  onReplay,
+}: {
+  photos: PlacePhoto[];
+  start: number;
+  lat: number;
+  lng: number;
+  place: string;
+  tz: string;
+  onClose: () => void;
+  onReplay?: (p: PlacePhoto) => void;
+}) {
+  const [i, setI] = useState(start);
+  const [spot, setSpot] = useState<SpotCloud | null>(null);
+  const p = photos[i];
+  const m = p ? MISSIONS[p.norad] : null;
+  const n = photos.length;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowRight") setI((v) => (v + 1) % n);
+      if (e.key === "ArrowLeft") setI((v) => (v - 1 + n) % n);
+    };
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [n, onClose]);
+
+  useEffect(() => {
+    if (!p || !m) return;
+    let gone = false;
+    setSpot(null);
+    spotCloud(m.collection, p.id, lat, lng).then((c) => !gone && setSpot(c));
+    return () => {
+      gone = true;
+    };
+  }, [p, m, lat, lng]);
+
+  if (!p || !m || typeof document === "undefined") return null;
+  const when = new Date(p.t).toLocaleString("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const src = viaCache(renderUrl(m, p.id, lat, lng, 1400));
+  const clouded = spot?.verdict === "cloud" || spot?.verdict === "shadow";
+  const step = (d: number) => setI((v) => (v + d + n) % n);
+
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={`Photos of ${place}`} className="fixed inset-0 z-[200] flex flex-col bg-void/95 backdrop-blur" onClick={onClose}>
+      <div className="flex items-center gap-3 border-b border-line px-4 py-3 font-mono text-[11px] uppercase tracking-[0.16em]" onClick={(e) => e.stopPropagation()}>
+        <span className="text-accent">◆</span>
+        <span className="text-ink">{m.label}</span>
+        <span className="text-ink-3">
+          {when} {tz === "UTC" ? "UTC" : ""}
+        </span>
+        <span className="ml-auto tabular-nums text-ink-3">
+          {i + 1} / {n}
+        </span>
+        <button type="button" onClick={onClose} aria-label="Close" className="px-2 text-ink-2 hover:text-accent">
+          ✕
+        </button>
+      </div>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center gap-3 p-4">
+        {n > 1 && (
+          <button type="button" aria-label="Previous photo" onClick={(e) => (e.stopPropagation(), step(-1))} className="grid h-10 w-10 shrink-0 place-items-center border border-line text-ink-2 hover:border-accent hover:text-accent">
+            ‹
+          </button>
+        )}
+        <div className="relative aspect-square h-full max-h-[78vh] max-w-full border border-line" onClick={(e) => e.stopPropagation()}>
+          <PushbroomReveal key={src} src={src} alt={`${m.platform} photo of ${place}, ${when}`} headingDeg={195} lines={(HALF_KM * 2000) / m.pixel} dim={clouded}>
+            <span aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full border border-accent/90 shadow-[0_0_0_1px_rgb(0_0_0/0.5)]" />
+            <span className="absolute bottom-2 right-2 bg-void/80 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-ink-2">10 km · N↑</span>
+          </PushbroomReveal>
+        </div>
+        {n > 1 && (
+          <button type="button" aria-label="Next photo" onClick={(e) => (e.stopPropagation(), step(1))} className="grid h-10 w-10 shrink-0 place-items-center border border-line text-ink-2 hover:border-accent hover:text-accent">
+            ›
+          </button>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3 font-mono text-[10px] uppercase tracking-[0.16em]" onClick={(e) => e.stopPropagation()}>
+        <span className={clouded ? "text-amber-300" : "text-ink-2"}>{spot && spot.verdict !== "unknown" ? SPOT_LABEL[spot.verdict] : "Reading the cloud mask…"}</span>
+        {p.cloud != null && <span className="text-ink-4">Scene {Math.round(p.cloud)}% cloud</span>}
+        <span className="text-ink-4">{m.platform.startsWith("Sentinel") ? "Copernicus / ESA" : "USGS / NASA"} via Planetary Computer</span>
+        <a href={src} target="_blank" rel="noopener noreferrer" className="ml-auto text-ink-2 hover:text-accent">
+          ↓ Full size
+        </a>
+        {onReplay && (
+          <button type="button" onClick={() => onReplay(p)} className="bg-accent px-3 py-1.5 text-void hover:brightness-110">
+            ▶ Replay this pass
+          </button>
+        )}
+      </div>
+    </div>,
+    document.body,
   );
 }

@@ -19,8 +19,9 @@ import { elevationRingRadiusKm, groundTrack, look } from "@/lib/sky/observe";
 import type { Observer, Pass, WorkerResponse } from "@/lib/sky/types";
 import { bearing, destination, swathEdges, type Place } from "@/lib/sky/passes";
 import { centralAngleDeg } from "@/lib/sky/sun";
-import { EOX_TILE, TileView } from "./PassImage";
-import { findScene, hasScenePhoto, placeBox, scenePhotoUrl } from "./ScenePhoto";
+import { EOX_TILE, TileView, hasPassImage } from "./PassImage";
+import { clearestPhoto, findScene, hasScenePhoto, latestPhotos, placeBox, scenePhotoUrl, type PlacePhoto } from "./ScenePhoto";
+import { passCategory } from "@/lib/sky/category";
 import { SKY_CATALOG } from "@/lib/sky/catalog";
 import type { Acquisition, Basemap, MapSelection, SkyMapProps } from "./SkyMap";
 import { HudFrame } from "@/components/hud/Frame";
@@ -612,6 +613,59 @@ export default function YourSky() {
     setFrameKey(`pass-${p.id}`);
   }, []);
 
+  // A real photo picked from the gallery (or the clearest look): replay its
+  // pass once it's calculated, widening the history to 30 days if needed.
+  const [photoPick, setPhotoPick] = useState<PlacePhoto | null>(null);
+  const [photoMiss, setPhotoMiss] = useState(false);
+  const [photoHunt, setPhotoHunt] = useState(false);
+  const pickPhoto = useCallback((p: PlacePhoto) => {
+    setPhotoMiss(false);
+    setPhotoPick(p);
+  }, []);
+  useEffect(() => {
+    if (!photoPick || !passes) return;
+    const hit = passes.find((p) => p.norad === photoPick.norad && Math.abs(p.max.t - photoPick.t) < 30 * 60_000);
+    if (hit) {
+      setPhotoPick(null);
+      selectPass(hit, true);
+    } else if (pastDays < 30) setPastDays(30);
+    else if (!computingLong) {
+      setPhotoPick(null);
+      setPhotoMiss(true);
+    }
+  }, [photoPick, passes, pastDays, computingLong, selectPass]);
+  // Archive photos of the place: which passes have a real picture (timeline "Image").
+  const [archive, setArchive] = useState<PlacePhoto[]>([]);
+  useEffect(() => {
+    if (!observer) return;
+    let gone = false;
+    setArchive([]);
+    latestPhotos(observer.lat, observer.lng)
+      .then((ph) => !gone && setArchive(ph))
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [observer]);
+  const categoryOf = useMemo(() => {
+    const now = Date.now();
+    const hasImage = (q: Pass) => (hasScenePhoto(q.norad) ? archive.some((a) => a.norad === q.norad && Math.abs(a.t - q.max.t) < 30 * 60_000) : hasPassImage(q.norad));
+    const memo = new Map<string, ReturnType<typeof passCategory>>();
+    return (q: Pass) => {
+      if (!memo.has(q.id)) memo.set(q.id, passCategory(q, { hasImage, now }));
+      return memo.get(q.id) ?? null;
+    };
+  }, [archive]);
+
+  const seeClearest = useCallback(() => {
+    if (!observer || photoHunt) return;
+    setPhotoHunt(true);
+    clearestPhoto(observer.lat, observer.lng)
+      .then((p) => (p ? pickPhoto(p) : setPhotoMiss(true)))
+      .catch(() => setPhotoMiss(true))
+      .finally(() => setPhotoHunt(false));
+  }, [observer, photoHunt, pickPhoto]);
+
   const scrub = useCallback((t: number) => {
     setLive(false);
     setSimTime(t);
@@ -1116,7 +1170,7 @@ export default function YourSky() {
             />
           )}
           {tab === "passes" && (
-            <PassesTab observer={observer} passes={passes} computing={computing} computingLong={computingLong} pastDays={pastDays} onPastDays={setPastDays} simTime={simTime} tz={tz} info={info} nameOf={nameOf} selectedPassId={passId} notableCount={data?.notable.length ?? 0} onSelect={(p) => selectPass(p)} onWatch={(p) => selectPass(p, true)} />
+            <PassesTab observer={observer} passes={passes} computing={computing} computingLong={computingLong} pastDays={pastDays} onPastDays={setPastDays} simTime={simTime} tz={tz} info={info} nameOf={nameOf} selectedPassId={passId} notableCount={data?.notable.length ?? 0} onSelect={(p) => selectPass(p)} onWatch={(p) => selectPass(p, true)} onPickPhoto={pickPhoto} photoBusy={!!photoPick} photoMiss={photoMiss} />
           )}
           {tab === "sat" && (
             <SatelliteTab
@@ -1137,6 +1191,9 @@ export default function YourSky() {
               onClear={() => selectSat(null)}
               pastDays={pastDays}
               longPending={computingLong}
+              onClearest={seeClearest}
+              replaying={playing && !live}
+              onPickPhoto={pickPhoto}
             />
           )}
           {tab === "sky" && observer && <SkyTab observer={observer} simTime={simTime} tz={tz} info={info} passes={passes} nameOf={nameOf} onWatch={(p) => selectPass(p, true)} />}
@@ -1162,6 +1219,7 @@ export default function YourSky() {
           selectedPassId={passId}
           onScrub={scrub}
           onSelectPass={(p) => selectPass(p)}
+          categoryOf={categoryOf}
           onPlay={togglePlay}
           onSpeed={changeSpeed}
           onNow={goNow}

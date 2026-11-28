@@ -6,7 +6,8 @@
 // rows: the selected satellite, naked-eye visible passes, high passes (≥ 60°)
 // and everything else. Click a bar to open that pass.
 
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
+import { CATEGORIES, CATEGORY_GLYPH, CATEGORY_HINT, CATEGORY_LABEL, type PassCategory } from "@/lib/sky/category";
 import { sunElevation } from "@/lib/sky/sun";
 import type { Pass } from "@/lib/sky/types";
 import { fmtTime, tzLabel } from "./useSkyData";
@@ -35,6 +36,8 @@ export interface TimelineProps {
   onNow: () => void;
   onStep: (ms: number) => void;
   onDate: (dayMs: number) => void;
+  /** Camera view: what each pass means for being photographed. */
+  categoryOf?: (q: Pass) => PassCategory | null;
 }
 
 export function SkyTimelineBar(p: TimelineProps) {
@@ -43,6 +46,8 @@ export function SkyTimelineBar(p: TimelineProps) {
   const x = (t: number) => ((t - from) / span) * 100;
   const strip = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
+  const [view, setView] = useState<"sky" | "cameras">("sky");
+  const cat = p.categoryOf;
 
   const nights = useMemo(() => {
     const bands: { a: number; b: number; deep: boolean }[] = [];
@@ -72,12 +77,16 @@ export function SkyTimelineBar(p: TimelineProps) {
     return out;
   }, [from, to, p.tz]);
 
-  const rows = [
+  const skyRows = [
     { key: "sel", label: p.selectedNorad ? p.names(p.selectedNorad) : "Selected", match: (q: Pass) => q.norad === p.selectedNorad },
     { key: "eye", label: "Visible to the eye", match: (q: Pass) => q.norad !== p.selectedNorad && q.visibility === "visible" },
     { key: "high", label: "High passes ≥ 60°", match: (q: Pass) => q.norad !== p.selectedNorad && q.visibility !== "visible" && q.max.elevation >= 60 },
     { key: "rest", label: "Other passes ≥ 10°", match: (q: Pass) => q.norad !== p.selectedNorad && q.visibility !== "visible" && q.max.elevation < 60 && q.max.elevation >= 10 },
   ].filter((r) => r.key !== "sel" || p.selectedNorad != null);
+  const cameraRows = cat
+    ? CATEGORIES.map((c) => ({ key: c, label: `${CATEGORY_GLYPH[c]} ${CATEGORY_LABEL[c]}`, hint: CATEGORY_HINT[c], match: (q: Pass) => cat(q) === c }))
+    : [];
+  const rows: { key: string; label: string; hint?: string; match: (q: Pass) => boolean }[] = view === "cameras" && cat ? cameraRows : skyRows;
 
   const scrubAt = (clientX: number) => {
     const r = strip.current?.getBoundingClientRect();
@@ -132,6 +141,15 @@ export function SkyTimelineBar(p: TimelineProps) {
             className="border border-line bg-transparent px-1.5 py-0.5 text-ink [color-scheme:dark]"
           />
         </label>
+        {cat && (
+          <div className="flex border border-line font-mono text-[10px] uppercase tracking-[0.16em]" role="group" aria-label="Timeline view">
+            {(["sky", "cameras"] as const).map((v) => (
+              <button key={v} type="button" onClick={() => setView(v)} aria-pressed={view === v} className={`px-2 py-1 ${view === v ? "bg-accent/15 text-accent" : "text-ink-3 hover:text-ink"}`}>
+                {v === "sky" ? "Sky" : "Cameras"}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="ml-auto text-right font-mono tabular-nums">
           <span className="text-sm text-ink">{fmtTime(p.simTime, p.tz, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
           <span className="ml-2 text-[10px] uppercase tracking-[0.16em] text-ink-4">{tzLabel(p.tz, p.simTime)} · {p.tz}</span>
@@ -142,7 +160,7 @@ export function SkyTimelineBar(p: TimelineProps) {
       <div className="flex border-t border-line">
         <div className="hidden w-40 shrink-0 border-r border-line py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-3 sm:block">
           {rows.map((r) => (
-            <div key={r.key} className={`flex h-5 items-center justify-between gap-2 px-3 ${r.key === "sel" ? "text-accent" : ""}`}>
+            <div key={r.key} title={r.hint} className={`flex h-5 items-center justify-between gap-2 px-3 ${r.key === "sel" || r.key === "image" ? "text-accent" : ""}`}>
               <span className="truncate">{r.label}</span>
               <span className="text-ink">{p.passes.filter(r.match).length}</span>
             </div>
@@ -184,6 +202,22 @@ export function SkyTimelineBar(p: TimelineProps) {
                 const a = q.rise?.t ?? from;
                 const b = q.set?.t ?? to;
                 const sel = q.id === p.selectedPassId;
+                if (view === "cameras") {
+                  // a glyph at culmination: the moment a camera would take the picture
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => p.onSelectPass(q)}
+                      title={`${p.names(q.norad)} · ${fmtTime(q.max.t, p.tz)} · ${r.hint ?? ""}`}
+                      aria-label={`${p.names(q.norad)}, ${r.label} at ${fmtTime(q.max.t, p.tz)}`}
+                      className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 font-mono text-[11px] leading-none ${r.key === "image" ? "text-accent" : "text-ink-2"} ${sel ? "scale-150 text-ink" : "hover:text-ink"}`}
+                      style={{ left: `${x(q.max.t)}%` }}
+                    >
+                      {CATEGORY_GLYPH[r.key as PassCategory]}
+                    </button>
+                  );
+                }
                 const color = r.key === "sel" ? "bg-accent" : q.visibility === "visible" ? "bg-accent" : q.max.elevation >= 60 ? "bg-ink" : "bg-accent-blue/70";
                 return (
                   <button
