@@ -26,7 +26,9 @@ def cursor():
 
 
 def latest_tles() -> list[dict]:
-    """Newest TLE per tracked satellite."""
+    """Newest TLE per tracked satellite still in orbit. Re-entered objects keep
+    their last TLE, so without the status filter they would linger in the
+    reentry list and in conjunction screening."""
     with cursor() as cur:
         cur.execute("""
             SELECT DISTINCT ON (s.id) s.id, s.name, s.norad_id, s.cospar_id,
@@ -34,6 +36,7 @@ def latest_tles() -> list[dict]:
             FROM tle_snapshots ts
             JOIN satellites s ON s.id = ts.satellite_id
             WHERE s.norad_id IS NOT NULL
+              AND coalesce(s.status, 'active') <> 'decayed'
             ORDER BY s.id, ts.captured_at DESC
         """)
         return cur.fetchall()

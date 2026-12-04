@@ -27,7 +27,7 @@ import math
 import os
 import sys
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 import httpx
@@ -92,6 +92,13 @@ def propagate(l1: str, l2: str, when: datetime) -> tuple[float, float, float] | 
     jd, fr = jday(when.year, when.month, when.day, when.hour, when.minute, when.second + when.microsecond / 1e6)
     err, r, _ = sat.sgp4(jd, fr)
     return None if err else tuple(r)
+
+
+def tle_epoch(l1: str) -> datetime:
+    """UTC epoch from TLE line 1 (columns 19-32: YYDDD.DDDDDDDD)."""
+    yy, doy = int(l1[18:20]), float(l1[20:32])
+    year = 2000 + yy if yy < 57 else 1900 + yy
+    return datetime(year, 1, 1, tzinfo=timezone.utc) + timedelta(days=doy - 1)
 
 
 def _jd(when: datetime) -> float:
@@ -208,6 +215,8 @@ def check_tracker(cur, http: httpx.Client) -> Section:
                      FROM satellites s JOIN tle_snapshots t ON t.satellite_id = s.id
                     WHERE s.norad_id = ANY(%s) ORDER BY s.norad_id, t.captured_at DESC""", (list(REFERENCE_SATS),))
     ours = {r["norad_id"]: r for r in cur.fetchall()}
+    cur.execute("SELECT max(timestamp) AS at FROM sync_logs WHERE job_name = 'tle-active' AND status = 'success'")
+    last_sync = cur.fetchone()["at"]
     results = []
     for norad, label in REFERENCE_SATS.items():
         row = ours.get(norad)
@@ -229,7 +238,16 @@ def check_tracker(cur, http: httpx.Client) -> Section:
             results.append(f"{label} {d:.1f} km")
             if d > TRACK_WARN_KM:
                 age = (now - row["captured_at"]).total_seconds() / 3600
-                s.problems.append(f"{label}: our position is {d:.0f} km from CelesTrak's current orbit (our TLE is {age:.0f} h old)")
+                # After a maneuver CelesTrak can go days without a new set, then
+                # publish one between our syncs. CelesTrak publishes a set a few
+                # hours after its epoch, so a newer reference set whose epoch is
+                # within 6 h of our last sync (or after it) most likely appeared
+                # after that sync, and the next sync stores it. That gap isn't a bug.
+                ref_epoch, our_epoch = tle_epoch(txt[-2]), tle_epoch(row["tle_line1"])
+                if last_sync and ref_epoch > our_epoch and ref_epoch > last_sync - timedelta(hours=6):
+                    results[-1] += " (CelesTrak has a newer set since our last sync, likely a maneuver)"
+                else:
+                    s.problems.append(f"{label}: our position is {d:.0f} km from CelesTrak's current orbit (our TLE is {age:.0f} h old)")
         if norad == 25544:
             try:
                 j = http.get("https://api.wheretheiss.at/v1/satellites/25544", timeout=20).json()

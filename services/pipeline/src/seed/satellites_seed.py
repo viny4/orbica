@@ -308,6 +308,13 @@ def fill_missing_tles(stale_days: int = 7) -> tuple[int, int, dict]:
                WHERE NOT EXISTS (SELECT 1 FROM tle_snapshots t WHERE t.satellite_id = %s AND t.tle_line1 = %s)""",
             tle_rows,
         )
+        # Space-Track often has nothing newer than the set we already hold (dead
+        # objects are re-observed rarely). Mark that set as just confirmed, so it
+        # isn't reported as stale and re-fetched every run.
+        cur.executemany(
+            "UPDATE tle_snapshots SET captured_at = %s WHERE satellite_id = %s AND tle_line1 = %s AND captured_at < %s",
+            [(captured, r[0], r[2], captured) for r in tle_rows],
+        )
         cur.executemany(
             "UPDATE satellites SET status = 'decayed', reentry_date = COALESCE(reentry_date, %s::date) WHERE id = %s",
             decayed,
