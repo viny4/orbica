@@ -346,9 +346,12 @@ def fill(limit: int = 40, dry_run: bool = False) -> dict[str, int]:
                             rejected_lines.append(f"{row['name']} {f}: {why if not ok else 'implausible value'}")
                 except Exception as e:  # noqa: BLE001 - one entity's failure doesn't stop the run
                     log.warning("%s %s: %s", etype, row["name"], type(e).__name__)
-                    if "rate limit" in str(e):
-                        use_ai = False
-                    continue
+                    if "rate limit" not in str(e):
+                        continue
+                    # AI quota gone for today: still store what Wikidata already found
+                    use_ai = False
+                    if not found:
+                        continue
                 if etype == "rocket" and "mass_kg" in found:
                     h = found.get("height_m", (row["height_m"],))[0]
                     d = found.get("diameter_m", (row["diameter_m"],))[0]
