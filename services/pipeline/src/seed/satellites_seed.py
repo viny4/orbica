@@ -256,15 +256,21 @@ def fill_missing_tles(stale_days: int = 7) -> tuple[int, int, dict]:
     from src.clients.spacetrack import SpaceTrackClient
     from src.config import settings
 
+    from src.seed.extras import NOTABLE_NORADS
+
     if not settings.space_track_user or not settings.space_track_pass:
         return 0, 0, {"skipped": "no Space-Track credentials"}
     with cursor() as cur:
+        # Notable satellites (Your Sky, audit references) can leave CelesTrak's
+        # 'active' group when retired (Terra, late 2026) yet stay in use: refresh
+        # them every run instead of letting them drift for a week.
         cur.execute(
             """SELECT s.id, s.norad_id FROM satellites s
                 WHERE s.status = 'active' AND s.norad_id IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM tle_snapshots t WHERE t.satellite_id = s.id
-                                  AND t.captured_at > now() - make_interval(days => %s))""",
-            [stale_days],
+                                  AND t.captured_at > now() - CASE WHEN s.norad_id = ANY(%s)
+                                      THEN interval '12 hours' ELSE make_interval(days => %s) END)""",
+            [NOTABLE_NORADS, stale_days],
         )
         todo = {r["norad_id"]: str(r["id"]) for r in cur.fetchall()}
     if not todo:
