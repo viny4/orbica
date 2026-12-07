@@ -287,8 +287,14 @@ def check_data(cur, http: httpx.Client) -> Section:
         r = http.get("https://ll.thespacedevs.com/2.3.0/launches/upcoming/", params={"limit": 15, "mode": "list"}, timeout=30)
         if r.status_code == 200:
             for item in r.json().get("results", []):
-                cur.execute("SELECT launch_time FROM launch_events WHERE name = %s AND outcome = 'upcoming' ORDER BY launch_time LIMIT 1", (item.get("name"),))
+                # Match on LL2's id: placeholder names ("Unknown Payload", "TBD") are shared by several launches.
+                cur.execute("SELECT launch_time FROM launch_events WHERE ll2_uuid::text = %s", (str(item.get("id")),))
                 row = cur.fetchone()
+                if not row:
+                    cur.execute("""SELECT launch_time FROM launch_events WHERE name = %s AND outcome = 'upcoming'
+                                   ORDER BY abs(extract(epoch FROM launch_time - %s::timestamptz)) LIMIT 1""",
+                                (item.get("name"), item.get("net")))
+                    row = cur.fetchone()
                 net = item.get("net")
                 if not row or not net or not row["launch_time"]:
                     continue
