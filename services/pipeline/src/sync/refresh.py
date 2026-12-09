@@ -161,13 +161,15 @@ def main() -> int:
     # per-file (often only active/starlink), and the small groups still download.
     celestrak_down = False
 
-    def seed_tle(group: str):
+    def from_celestrak(fn, *args):
         nonlocal celestrak_down
         # CelesTrak outages (5xx), rate-limit blocks (403/429) and connection
         # errors are upstream problems: skip with a warning and keep the
-        # existing orbits instead of failing the whole run.
+        # existing data instead of failing the whole run.
+        if celestrak_down:
+            raise UpstreamUnavailable("CelesTrak unreachable earlier in this run")
         try:
-            return satellites_seed.seed_group(group)
+            return fn(*args)
         except httpx.TransportError as exc:
             celestrak_down = True
             raise UpstreamUnavailable(f"CelesTrak unreachable: {exc}") from exc
@@ -176,6 +178,9 @@ def main() -> int:
             if code in (403, 429) or code >= 500:
                 raise UpstreamUnavailable(f"CelesTrak HTTP {code}") from exc
             raise
+
+    def seed_tle(group: str):
+        return from_celestrak(satellites_seed.seed_group, group)
 
     critical_ok &= _step("tle-active", seed_tle, "active")
     for group in ("starlink", "gps-ops", "galileo", "oneweb", "glo-ops", "iridium-NEXT", "globalstar", "orbcomm", "beidou", "kuiper"):
@@ -199,7 +204,8 @@ def main() -> int:
     # CelesTrak SATCAT: owner, object type, orbit regime + purpose for new objects
     # (fill-only), and fresh operational status. Before derived-fields, which
     # turns owner_code into an operator name.
-    _step("satcat-fill", enrich_satellites.fill_active)
+    # Same CelesTrak host as the TLE groups: skip (not fail) when it's down.
+    _step("satcat-fill", from_celestrak, enrich_satellites.fill_active)
     # URL slugs for objects added above, so they get a detail page and can be
     # tracked (the original slug backfill only covered what existed then).
     _step("satellite-slugs", satellites_seed.fill_missing_slugs)
